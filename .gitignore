@@ -1,0 +1,13 @@
+# Build output
+/build/
+/nuclear
+/chain
+/compile_commands.json
+
+# Simulation output (rerun the programs to get it)
+*.csv
+
+# Editor and tool files
+/.vscode/
+/.cache/
+__pycache__/
