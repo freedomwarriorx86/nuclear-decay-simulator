@@ -6,6 +6,8 @@
 
 # Simulation output (rerun the programs to get it)
 *.csv
+!/data/*.csv
+/simulation.png
 
 # Editor and tool files
 /.vscode/

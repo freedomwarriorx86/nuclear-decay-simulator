@@ -7,51 +7,76 @@
 ![Plots: Matplotlib](https://img.shields.io/badge/plots-Matplotlib-11557C)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A Monte Carlo simulation of radioactive decay in C++. It decays nuclei at random, step by step, and checks the results against the exact equations.
+A Monte Carlo simulation of radioactive decay in C++. Pick a real isotope and it simulates the whole decay chain, using measured half-lives and branching ratios, and checks the result against the exact equations.
 
-This is an early version and still being developed.
+This is an early version and still being developed. The long-term goal is a realistic simulator with a graphical interface, in the spirit of [OpenRocket](https://openrocket.info).
 
-## What it does
+![Activities in the decay chain of radon-222 over five hours](radon.png)
 
-**`nuclear`** simulates one isotope: 10,000 nuclei with a half-life of 10 seconds. It repeats the simulation 1,000 times and compares the mean and standard deviation with theory.
+*1 MBq of pure radon-222. Its short-lived daughters build up until they all decay at the same rate. Solid lines are exact averages, faint lines are one simulated run.*
 
-![Simulated decay curve next to the theoretical one](decay.png)
-
-**`chain`** simulates a decay chain, A → B → C, where C is stable. It compares all three populations with the Bateman equations at three points in time. A decays much more slowly than B, so the chain reaches secular equilibrium: B ends up decaying about as fast as A produces it.
-
-![Nuclei of B levelling off, and the activities of A and B meeting](chain.png)
-
-## Build and run
+## Build
 
 You need a C++17 compiler and CMake 3.20 or newer.
 
 ```bash
 cmake -B build
 cmake --build build
-
-./build/nuclear     # writes decay.csv
-./build/chain       # writes chain.csv
-./build/chain 42    # same, with a fixed seed so the run can be repeated
+ctest --test-dir build    # optional: run the tests
 ```
 
-To draw the graphs, install Matplotlib and run the scripts from the same folder as the CSV files:
+## Use
 
 ```bash
-python3 plot.py
-python3 plot_chain.py
+./build/decay C-14                                       # a million nuclei, five half-lives
+./build/decay Rn-222 --amount 1MBq --time 5h
+./build/decay U-238 --amount 1g --time 10Gy --log
+./build/decay Th-232 --chain                             # only show the chain
+./build/decay --help
+```
+
+Amounts can be a mass (`1mg`), an activity (`3.7MBq`, `1uCi`) or a number of nuclei (`1e6`). Every run prints its seed; pass it back with `--seed` to repeat the run.
+
+The results go to `simulation.csv`. To plot them, install Matplotlib and run:
+
+```bash
+python3 plot_decay.py
 ```
 
 ## How it works
 
-Every nucleus has the same chance of decaying during a time step: `1 - exp(-λ·Δt)`, where `λ = ln(2) / half-life`. Instead of rolling the dice for each nucleus, the program draws the number of decays from a binomial distribution. The result is statistically the same and much faster.
+- **Data.** Half-lives, masses and decay modes of 3,383 nuclides are in `data/nuclides.csv`. They come from the [IAEA LiveChart of Nuclides](https://nds.iaea.org/livechart/), which is based on ENSDF. `tools/update_nuclides.py` rebuilds the file.
+- **Chain.** Starting from the chosen nuclide, the program follows every decay mode to its daughters until it reaches stable nuclides.
+- **Odds.** For each time step it calculates the exact probability that a nucleus of one kind ends up as each other kind. Half-lives in one chain can range from billions of years to microseconds, and the size of the time step doesn't affect the accuracy.
+- **Chance.** The nuclei are then shared out at random with those probabilities, a whole population at a time, so a gram (about 10²¹ nuclei) is as quick as a thousand nuclei.
 
-In the chain, a nucleus can go from A through B to C within a single step. The simulation accounts for this, so the size of the time step doesn't bias the result.
+The simulation is a library without any interface code (`src/core`). The command line program (`src/cli`) is a thin layer on top.
+
+## Limitations
+
+- **Ground states only.** Excited (metastable) states such as Tc-99m, Ba-137m and Pa-234m are not simulated. Their parents are treated as decaying straight to the ground state. This makes some members wrong: in the U-238 chain, for example, most decays really go through Pa-234m, so the activity shown for Pa-234 is far too high.
+- Fission products are counted as "other" and not followed. Emitted particles are not counted.
+- Very rare cluster decays are left out.
+- There is no radiation dose or shielding, so don't use it for safety decisions.
+
+## The first version
+
+The project began with two smaller programs that use made-up isotopes. They are still here and are built along with the rest.
+
+**`nuclear`** ([main.cpp](main.cpp)) simulates one isotope 1,000 times and compares the mean and standard deviation with theory. Plot it with `plot.py`.
+
+![Simulated decay curve next to the theoretical one](decay.png)
+
+**`chain`** ([chain.cpp](chain.cpp)) simulates a chain A → B → C and compares it with the Bateman equations. Plot it with `plot_chain.py`.
+
+![Nuclei of B levelling off, and the activities of A and B meeting](chain.png)
 
 ## Ideas for next
 
-- Real isotopes and their half-lives
-- Chains with more than three members
-- Settings from the command line instead of constants in the code
+- Metastable states
+- Mixtures of several isotopes
+- Emitted radiation and its energy
+- A graphical interface
 
 ## License
 

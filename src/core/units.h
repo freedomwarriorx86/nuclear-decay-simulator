@@ -1,0 +1,23 @@
+// Reading and writing quantities with units.
+#pragma once
+
+#include <string>
+
+#include "nuclide.h"
+
+// "5730y", "8 d", "3.2min", "1.5Gy". Returns seconds.
+double parseTime(const std::string& text);
+
+// "1g", "20ug", "3.7MBq", "1Ci", or a plain number of nuclei.
+double parseAmount(const std::string& text, const Nuclide& nuclide);
+
+struct TimeUnit {
+    std::string name;
+    double seconds;
+};
+
+// The largest unit that keeps the value at 1 or more.
+TimeUnit suitableTimeUnit(double seconds);
+
+std::string formatTime(double seconds);         // "4.468 Gy"
+std::string formatActivity(double becquerel);   // "12.44 kBq"
