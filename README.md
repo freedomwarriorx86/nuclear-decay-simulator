@@ -5,6 +5,7 @@
 ![CMake 3.20+](https://img.shields.io/badge/CMake-3.20%2B-064F8C?logo=cmake&logoColor=white)
 ![Python 3](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
 ![Plots: Matplotlib](https://img.shields.io/badge/plots-Matplotlib-11557C)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A Monte Carlo simulation of radioactive decay in C++. It decays nuclei at random, step by step, and checks the results against the exact equations.
 
@@ -51,3 +52,7 @@ In the chain, a nucleus can go from A through B to C within a single step. The s
 - Real isotopes and their half-lives
 - Chains with more than three members
 - Settings from the command line instead of constants in the code
+
+## License
+
+[MIT](LICENSE)
