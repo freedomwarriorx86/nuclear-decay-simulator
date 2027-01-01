@@ -87,12 +87,6 @@ The project began with two smaller programs that use made-up isotopes. They are 
 
 ![Nuclei of B levelling off, and the activities of A and B meeting](chain.png)
 
-## Ideas for next
-
-- Mixtures of several isotopes
-- Radiation spectra, dose and shielding
-- Downloads that run without building
-
 ## License
 
 [MIT](LICENSE)
