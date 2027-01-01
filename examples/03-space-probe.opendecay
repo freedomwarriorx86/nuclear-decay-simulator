@@ -1,0 +1,5 @@
+OpenDecay sample 1
+name: Space probe power source
+component: Pu-238, 1 kg
+time: 50 y
+seed: 1

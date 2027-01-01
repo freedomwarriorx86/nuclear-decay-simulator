@@ -282,7 +282,8 @@ void testGammas(const NuclideTable& table) {
 
     const GammaTable gammas = GammaTable::fromFile(DATA_FOLDER "/gammas.csv");
     const MaterialTable materials =
-        MaterialTable::fromFile(DATA_FOLDER "/attenuation.csv");
+        MaterialTable::fromFiles(DATA_FOLDER "/attenuation.csv",
+                                 DATA_FOLDER "/buildup.csv");
 
     // Lead stops half of the 662 keV gamma rays in about 5.5 mm.
     checkClose(std::log(2.0) / materials.at("lead", 661.7).total, 5.5e-3, 0.03,
@@ -311,6 +312,16 @@ void testGammas(const NuclideTable& table) {
     check(behind.direct < 0.06 * open && behind.direct > 0.03 * open,
           "5 cm of lead stops about 95% of Co-60");
     check(behind.withScatter > behind.direct, "scattering adds dose");
+
+    // From the result tables of ANS-6.4.3, which are not in the data.
+    checkClose(materials.buildup("lead", 1000.0, 7.0), 2.89, 0.01,
+               "buildup in lead at 1 MeV");
+    checkClose(materials.buildup("lead", 500.0, 10.0), 2.10, 0.01,
+               "buildup in lead at 0.5 MeV");
+    checkClose(materials.buildup("lead", 100.0, 10.0), 294.0, 0.1,
+               "buildup in lead at 0.1 MeV");
+    checkClose(materials.buildup("water", 661.7, 1e-9), 1.0, 1e-6,
+               "no buildup without a shield");
     check(gammaDose(gammas.lines(&table.parse("H-3")), materials, {}).direct ==
               0.0, "tritium gives no gamma dose");
     checkThrows([&] { gammaDose(cobalt, materials, {1.0, "cheese", 0.1}); },

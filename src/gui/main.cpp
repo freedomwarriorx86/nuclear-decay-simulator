@@ -12,10 +12,23 @@
 #include "main_window.h"
 #include "text.h"
 
+namespace {
+
+std::istringstream openData(const QString& name) {
+    QFile file(":/data/" + name);
+    if (!file.open(QIODevice::ReadOnly)) {
+        throw std::runtime_error(name.toStdString() + " is missing");
+    }
+    return std::istringstream(file.readAll().toStdString());
+}
+
+}  // namespace
+
 int main(int argc, char* argv[]) {
 
     QApplication application(argc, argv);
     QApplication::setApplicationName("OpenDecay");
+    QApplication::setOrganizationName("OpenDecay");
 
     usePlainLook();
 
@@ -24,15 +37,25 @@ int main(int argc, char* argv[]) {
     std::setlocale(LC_NUMERIC, "C");
 
     try {
-        QFile file(":/data/nuclides.csv");
-        if (!file.open(QIODevice::ReadOnly)) {
-            throw std::runtime_error("the nuclide data is missing");
-        }
-        std::istringstream data(file.readAll().toStdString());
+        std::istringstream nuclides = openData("nuclides.csv");
+        std::istringstream gammas = openData("gammas.csv");
+        std::istringstream attenuation = openData("attenuation.csv");
+        std::istringstream buildup = openData("buildup.csv");
 
-        MainWindow window(NuclideTable::fromStream(data));
-        window.setSample("Rn-222", "1", "MBq", "5", "h");
+        MainWindow window({NuclideTable::fromStream(nuclides),
+                           GammaTable::fromStream(gammas),
+                           MaterialTable::fromStreams(attenuation, buildup)});
         window.show();
+
+        // Opened with a file, or start with something to look at.
+        const QStringList arguments = QApplication::arguments();
+        if (arguments.size() < 2 || !window.openFile(arguments[1])) {
+            Scenario radon;
+            radon.name = "Radon gas and its daughters";
+            radon.components = {{"Rn-222", "1 MBq"}};
+            radon.time = "5 h";
+            window.setScenario(radon);
+        }
         return QApplication::exec();
     } catch (const std::exception& error) {
         QMessageBox::critical(nullptr, "OpenDecay",

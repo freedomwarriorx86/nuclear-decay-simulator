@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OpenDecay
+Comment=Simulate radioactive decay
+Exec=opendecay %f
+Icon=opendecay
+Categories=Education;Science;Physics;
+Terminal=false

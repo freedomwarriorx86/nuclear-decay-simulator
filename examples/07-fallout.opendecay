@@ -1,0 +1,10 @@
+OpenDecay sample 1
+name: Chernobyl fallout mix, scaled down
+# Released activities (UNSCEAR), one MBq here for every 1 PBq there.
+component: I-131, 1760 MBq
+component: Cs-134, 47 MBq
+component: Cs-137, 85 MBq
+component: Sr-90, 10 MBq
+time: 100 y
+scale: logarithmic
+seed: 1

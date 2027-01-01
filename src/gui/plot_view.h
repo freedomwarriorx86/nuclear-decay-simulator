@@ -21,8 +21,7 @@ class PlotView : public QWidget {
 public:
     using Formatter = std::function<QString(double)>;
 
-    PlotView(const QString& title, Formatter formatter,
-             QWidget* parent = nullptr);
+    explicit PlotView(Formatter formatter, QWidget* parent = nullptr);
 
     // Times are in seconds.
     void setData(const std::vector<double>& times, bool logarithmicTime,
@@ -53,7 +52,6 @@ private:
     void drawLegend(QPainter& painter) const;
     void moveCursorTo(double x);
 
-    QString title_;
     Formatter formatter_;
     std::vector<double> times_;
     std::vector<PlotSeries> series_;

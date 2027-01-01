@@ -46,6 +46,7 @@ double prefix(const std::string& text) {
     if (text == "M") return 1e6;
     if (text == "G") return 1e9;
     if (text == "T") return 1e12;
+    if (text == "P") return 1e15;
     return 0.0;
 }
 

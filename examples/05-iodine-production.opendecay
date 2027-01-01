@@ -1,0 +1,5 @@
+OpenDecay sample 1
+name: Making iodine-131 in a reactor
+produce: I-131, 1e10 per second, 30 d
+time: 60 d
+seed: 1

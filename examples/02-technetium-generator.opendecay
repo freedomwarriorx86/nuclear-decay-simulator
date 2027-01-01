@@ -1,0 +1,7 @@
+OpenDecay sample 1
+name: Hospital technetium generator
+# Every day the hospital washes the technetium out of the generator.
+component: Mo-99, 1 GBq
+collect: Tc, 1 d
+time: 5 d
+seed: 1

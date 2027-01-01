@@ -1,0 +1,6 @@
+OpenDecay sample 1
+name: Uranium over the age of the Earth
+component: U-238, 1 g
+time: 4.5 Gy
+scale: logarithmic
+seed: 1

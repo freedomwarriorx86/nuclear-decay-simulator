@@ -1,0 +1,5 @@
+OpenDecay sample 1
+name: Radiocarbon
+component: C-14, 1000000 nuclei
+time: 50 ky
+seed: 1

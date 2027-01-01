@@ -9,11 +9,9 @@
 
 QString toText(const std::string& text) {
     QString result = QString::fromStdString(text);
-    for (const char* unit : {"uW", "us"}) {
-        const QString plain = QStringLiteral(" ") + unit;
-        if (result.endsWith(plain)) {
-            result[result.size() - 2] = QChar(0xB5);
-        }
+    const qsizetype unit = result.lastIndexOf(' ') + 1;
+    if (unit > 0 && unit + 1 < result.size() && result[unit] == 'u') {
+        result[unit] = QChar(0xB5);
     }
     return result;
 }

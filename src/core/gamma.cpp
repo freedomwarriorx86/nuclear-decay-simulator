@@ -86,15 +86,18 @@ const std::vector<GammaLine>& GammaTable::lines(const Nuclide* nuclide) const {
     return found == lines_.end() ? none : found->second;
 }
 
-MaterialTable MaterialTable::fromFile(const std::string& path) {
-    std::ifstream file = open(path);
-    return fromStream(file);
+MaterialTable MaterialTable::fromFiles(const std::string& attenuation,
+                                       const std::string& buildup) {
+    std::ifstream first = open(attenuation);
+    std::ifstream second = open(buildup);
+    return fromStreams(first, second);
 }
 
-MaterialTable MaterialTable::fromStream(std::istream& input) {
+MaterialTable MaterialTable::fromStreams(std::istream& attenuation,
+                                         std::istream& buildup) {
 
     MaterialTable table;
-    readTable(input, "material data", 5, [&](const auto& fields) {
+    readTable(attenuation, "material data", 5, [&](const auto& fields) {
         Material& material = table.materials_[fields[0]];
         const double grams = std::stod(fields[1]);
         material.density = grams * 1000.0;
@@ -103,6 +106,12 @@ MaterialTable MaterialTable::fromStream(std::istream& input) {
         material.points.push_back({std::stod(fields[2]),
                                    {std::stod(fields[3]) * perMeter,
                                     std::stod(fields[4]) * perMeter}});
+    });
+    readTable(buildup, "buildup data", 7, [&](const auto& fields) {
+        table.materials_[fields[0]].buildup.push_back(
+            {std::stod(fields[1]), std::stod(fields[2]), std::stod(fields[3]),
+             std::stod(fields[4]), std::stod(fields[5]),
+             std::stod(fields[6])});
     });
     return table;
 }
@@ -142,6 +151,45 @@ Attenuation MaterialTable::at(const std::string& name, double energy) const {
             between(low.attenuation.absorbed, high.attenuation.absorbed)};
 }
 
+double MaterialTable::buildup(const std::string& name, double energy,
+                              double paths) const {
+
+    constexpr double MOST_PATHS = 40.0;     // the fit ends there
+
+    const std::vector<Buildup>& fits = material(name).buildup;
+    if (fits.empty() || paths <= 0.0) return 1.0;
+
+    // Interpolate the fit itself, over the logarithm of the energy.
+    Buildup fit = fits.front();
+    if (energy >= fits.back().energy) {
+        fit = fits.back();
+    } else if (energy > fit.energy) {
+        const auto above = std::upper_bound(
+            fits.begin(), fits.end(), energy,
+            [](double value, const Buildup& f) { return value < f.energy; });
+        const Buildup& high = *above;
+        const Buildup& low = *(above - 1);
+        const double share = std::log(energy / low.energy) /
+                             std::log(high.energy / low.energy);
+        const auto between = [share](double x, double y) {
+            return x + (y - x) * share;
+        };
+        fit = {energy, between(low.b, high.b), between(low.c, high.c),
+               between(low.a, high.a), between(low.xk, high.xk),
+               between(low.d, high.d)};
+    }
+
+    const double x = std::min(paths, MOST_PATHS);
+    const double k =
+        fit.c * std::pow(x, fit.a) +
+        fit.d * (std::tanh(x / fit.xk - 2.0) + std::tanh(2.0)) /
+            (1.0 + std::tanh(2.0));
+    const double sum = std::abs(k - 1.0) < 1e-9
+                           ? x
+                           : std::expm1(x * std::log(k)) / (k - 1.0);
+    return 1.0 + (fit.b - 1.0) * sum;
+}
+
 double transmission(const MaterialTable& materials, const Geometry& geometry,
                     double energy) {
     if (geometry.shield.empty()) return 1.0;
@@ -173,7 +221,11 @@ GammaDose gammaDose(const std::vector<GammaLine>& lines,
                 ? 0.0
                 : materials.at(geometry.shield, line.energy).total *
                       geometry.thickness;
-        dose.withScatter += open * passed * (1.0 + paths);
+        dose.withScatter +=
+            open * passed *
+            (geometry.shield.empty()
+                 ? 1.0
+                 : materials.buildup(geometry.shield, line.energy, paths));
     }
 
     return dose;

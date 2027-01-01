@@ -36,22 +36,35 @@ struct Attenuation {
 
 class MaterialTable {
 public:
-    static MaterialTable fromFile(const std::string& path);
-    static MaterialTable fromStream(std::istream& input);
+    static MaterialTable fromFiles(const std::string& attenuation,
+                                   const std::string& buildup);
+    static MaterialTable fromStreams(std::istream& attenuation,
+                                     std::istream& buildup);
 
     // Throws std::invalid_argument for an unknown material. Energies outside
     // of the table get the nearest value.
     Attenuation at(const std::string& material, double energy) const;
     double density(const std::string& material) const;     // kg per cubic meter
 
+    // How many times higher the dose is behind a shield because of photons
+    // that scatter in it. `paths` is the thickness in mean free paths.
+    double buildup(const std::string& material, double energy,
+                   double paths) const;
+
 private:
     struct Point {
         double energy;
         Attenuation attenuation;
     };
+    // The "geometric progression" fit of the standard ANS-6.4.3.
+    struct Buildup {
+        double energy;
+        double b, c, a, xk, d;
+    };
     struct Material {
         double density;
         std::vector<Point> points;
+        std::vector<Buildup> buildup;
     };
     const Material& material(const std::string& name) const;
 
@@ -73,9 +86,7 @@ double transmission(const MaterialTable& materials, const Geometry& geometry,
 struct GammaDose {
     double direct = 0.0;    // photons that were not touched by the shield
 
-    // With photons that the shield scattered towards the same place. This uses
-    // a simple rule (1 + thickness in mean free paths) that is usually right
-    // to within a factor of two.
+    // With photons that the shield scattered towards the same place.
     double withScatter = 0.0;
 };
 

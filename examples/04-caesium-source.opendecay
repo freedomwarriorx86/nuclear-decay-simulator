@@ -1,0 +1,7 @@
+OpenDecay sample 1
+name: Caesium source behind lead
+component: Cs-137, 1 MBq
+time: 30 min
+seed: 1
+distance: 30 cm
+shield: lead, 1 cm

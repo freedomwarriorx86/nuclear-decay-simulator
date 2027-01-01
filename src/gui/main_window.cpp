@@ -1,25 +1,22 @@
 #include "main_window.h"
 
 #include <QAction>
-#include <QApplication>
 #include <QCheckBox>
-#include <QComboBox>
-#include <QCompleter>
+#include <QCloseEvent>
+#include <QDir>
+#include <QFile>
 #include <QFileDialog>
-#include <QFormLayout>
-#include <QGroupBox>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
-#include <QLineEdit>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QRandomGenerator>
 #include <QScrollArea>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
-#include <QSpinBox>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -28,16 +25,18 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <cstdint>
 #include <exception>
-#include <random>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
 #include "chain_view.h"
+#include "dating_dialog.h"
 #include "export.h"
+#include "nuclide_chart.h"
 #include "plot_view.h"
 #include "radiation.h"
+#include "sample_form.h"
 #include "text.h"
 #include "units.h"
 
@@ -45,79 +44,52 @@ namespace {
 
 constexpr int STEPS = 300;
 constexpr int FRAME_MS = 30;
+const char* const FILE_TYPES = "OpenDecay samples (*.opendecay)";
 
-struct Example {
-    const char* title;
-    const char* nuclide;
-    const char* amount;
-    const char* amountUnit;
-    const char* time;
-    const char* timeUnit;
-    bool logarithmic;
-};
-
-const Example EXAMPLES[] = {
-    {"Radon gas and its daughters", "Rn-222", "1", "MBq", "5", "h", false},
-    {"Hospital technetium generator", "Mo-99", "1", "GBq", "4", "d", false},
-    {"Space probe power source", "Pu-238", "1", "kg", "50", "y", false},
-    {"Caesium gamma source", "Cs-137", "1", "MBq", "30", "min", false},
-    {"Radiocarbon dating", "C-14", "1000000", "nuclei", "50", "ky", false},
-    {"Uranium over the age of the Earth", "U-238", "1", "g", "4.5", "Gy", true},
-};
-
-const char* const AMOUNT_UNITS[] = {
-    "nuclei", "ug", "mg", "g", "kg", "Bq", "kBq", "MBq", "GBq", "TBq",
-    "uCi", "mCi", "Ci"};
-const char* const TIME_UNITS[] = {
-    "ns", "us", "ms", "s", "min", "h", "d", "y", "ky", "My", "Gy"};
-
-// "ug" is easy to type, "µg" is how it should look.
-void addUnit(QComboBox* box, const QString& unit) {
-    QString shown = unit;
-    if (shown.startsWith('u')) shown.replace(0, 1, QStringLiteral("µ"));
-    box->addItem(shown, unit);
-}
-
-void chooseUnit(QComboBox* box, const QString& unit) {
-    const int index = box->findData(unit);
-    if (index >= 0) box->setCurrentIndex(index);
-}
-
-// A number and its unit in the form that the core reads. Accepts a decimal
-// comma, which is what many keyboards have.
-std::string quantity(const QLineEdit* number, const QComboBox* unit) {
-    QString text = number->text().trimmed();
-    text.replace(',', '.');
-    bool valid = false;
-    text.toDouble(&valid);
-    if (!valid) {
-        throw std::invalid_argument("\"" + number->text().toStdString() +
-                                    "\" is not a number");
+PlotSeries sumOf(const std::vector<PlotSeries>& parts, const QString& name) {
+    PlotSeries sum{name, Qt::black, {}, {}};
+    for (const PlotSeries& part : parts) {
+        sum.average.resize(part.average.size());
+        sum.run.resize(part.run.size());
+        for (std::size_t i = 0; i < part.average.size(); i++) {
+            sum.average[i] += part.average[i];
+            sum.run[i] += part.run[i];
+        }
     }
-    const QString name = unit->currentData().toString();
-    return (name == "nuclei" ? text : text + name).toStdString();
+    return sum;
 }
 
 }  // namespace
 
-MainWindow::MainWindow(NuclideTable table, QWidget* parent)
-    : QMainWindow(parent), table_(std::move(table)) {
+MainWindow::MainWindow(ProgramData data, QWidget* parent)
+    : QMainWindow(parent), data_(std::move(data)) {
 
-    setWindowTitle(tr("OpenDecay"));
+    form_ = new SampleForm(data_.nuclides);
+    connect(form_, &SampleForm::edited, this, [this] { setEdited(true); });
+    connect(form_, &SampleForm::submitted, this, &MainWindow::runSimulation);
+
+    // Small screens can scroll the form.
+    auto* scroll = new QScrollArea;
+    scroll->setWidget(form_);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setMinimumWidth(form_->minimumSizeHint().width() + 20);
 
     auto* split = new QSplitter(Qt::Horizontal);
-    split->addWidget(createForm());
+    split->addWidget(scroll);
     split->addWidget(createResults());
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
     split->setChildrenCollapsible(false);
     setCentralWidget(split);
+
     createMenus();
     statusBar()->addWidget(new QLabel(
         tr("Click a nuclide to select it     Rest the mouse on it for details"
            "     Drag in a graph to move through time")));
-    resize(1240, 860);
-    setMinimumSize(940, 560);
+    resize(1280, 900);
+    setMinimumSize(1060, 560);
 
     playing_ = new QTimer(this);
     playing_->setInterval(FRAME_MS);
@@ -126,130 +98,41 @@ MainWindow::MainWindow(NuclideTable table, QWidget* parent)
         else moment_->setValue(moment_->value() + 1);
     });
 
+    setFile({});
     clearResult({});
 }
 
-QWidget* MainWindow::createForm() {
+MainWindow::~MainWindow() {
+    // The views point into the result, which goes first.
+    clearResult({});
+}
 
-    nuclide_ = new QLineEdit;
-    nuclide_->setPlaceholderText(tr("for example Rn-222"));
-    QStringList names;
-    for (const auto& [key, nuclide] : table_.nuclides()) {
-        names << toText(nuclide.name());
-    }
-    auto* completer = new QCompleter(names, this);
-    completer->setCaseSensitivity(Qt::CaseInsensitive);
-    completer->setMaxVisibleItems(12);
-    nuclide_->setCompleter(completer);
-
-    facts_ = new QLabel;
-    // Room for three lines, so that the form does not jump.
-    facts_->setMinimumHeight(3 * fontMetrics().lineSpacing() + 2);
-    facts_->setAlignment(Qt::AlignTop);
-
-    amount_ = new QLineEdit(QStringLiteral("1"));
-    amountUnit_ = new QComboBox;
-    for (const char* unit : AMOUNT_UNITS) addUnit(amountUnit_, unit);
-    chooseUnit(amountUnit_, "MBq");
-
-    time_ = new QLineEdit;
-    timeUnit_ = new QComboBox;
-    for (const char* unit : TIME_UNITS) addUnit(timeUnit_, unit);
-
-    auto* fiveHalfLives = new QPushButton(tr("Use five half-lives"));
-    logTime_ = new QCheckBox(tr("Logarithmic time"));
-    logTime_->setToolTip(tr("Shows early and late changes in one graph. "
-                            "Useful when half-lives are very different."));
-
-    seed_ = new QSpinBox;
-    seed_->setRange(0, 2147483647);
-    seed_->setValue(QRandomGenerator::global()->bounded(1000000));
-    seed_->setToolTip(tr("The same seed always gives the same random run."));
-    auto* newRun = new QPushButton(tr("New"));
-    newRun->setToolTip(tr("Repeat with different random numbers"));
-
-    auto* run = new QPushButton(tr("Simulate"));
-    run->setDefault(true);
-    run->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return));
-
-    const auto pair = [](QWidget* first, QWidget* second) {
-        auto* row = new QHBoxLayout;
-        row->addWidget(first, 1);
-        row->addWidget(second);
-        return row;
-    };
-
-    auto* sample = new QGroupBox(tr("Sample"));
-    auto* sampleForm = new QFormLayout(sample);
-    sampleForm->addRow(tr("Nuclide"), nuclide_);
-    sampleForm->addRow(facts_);
-    sampleForm->addRow(tr("Amount"), pair(amount_, amountUnit_));
-
-    auto* simulation = new QGroupBox(tr("Simulation"));
-    auto* simulationForm = new QFormLayout(simulation);
-    simulationForm->addRow(tr("Time"), pair(time_, timeUnit_));
-    simulationForm->addRow(fiveHalfLives);
-    simulationForm->addRow(logTime_);
-    simulationForm->addRow(tr("Seed"), pair(seed_, newRun));
-
-    auto* form = new QWidget;
-    auto* column = new QVBoxLayout(form);
-    column->addWidget(sample);
-    column->addWidget(simulation);
-    column->addWidget(run);
-    column->addStretch();
-
-    connect(nuclide_, &QLineEdit::textEdited, this,
-            &MainWindow::nuclideEdited);
-    connect(completer, qOverload<const QString&>(&QCompleter::activated), this,
-            [this](const QString& name) {
-                nuclide_->setText(name);
-                nuclideEdited();
-                simulateSample();
-            });
-    for (QLineEdit* edit : {nuclide_, amount_, time_}) {
-        connect(edit, &QLineEdit::returnPressed, this,
-                &MainWindow::simulateSample);
-    }
-    connect(fiveHalfLives, &QPushButton::clicked, this, [this] {
-        useFiveHalfLives();
-        simulateSample();
-    });
-    connect(logTime_, &QCheckBox::clicked, this, &MainWindow::simulateSample);
-    connect(newRun, &QPushButton::clicked, this, [this] {
-        seed_->setValue(QRandomGenerator::global()->bounded(1000000));
-        simulateSample();
-    });
-    connect(run, &QPushButton::clicked, this, &MainWindow::simulateSample);
-
-    // Small screens can scroll the form.
-    auto* scroll = new QScrollArea;
-    scroll->setWidget(form);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setMinimumWidth(form->minimumSizeHint().width() + 24);
-    return scroll;
+std::vector<PlotView*> MainWindow::plots() const {
+    return {activityPlot_, powerPlot_, nucleiPlot_, dosePlot_};
 }
 
 QWidget* MainWindow::createResults() {
 
     chainView_ = new ChainView;
 
-    activityPlot_ = new PlotView(tr("Activity"), [](double value) {
+    activityPlot_ = new PlotView([](double value) {
         return toText(formatActivity(value));
     });
-    powerPlot_ = new PlotView(tr("Power"), [](double value) {
+    powerPlot_ = new PlotView([](double value) {
         return toText(formatPower(value));
     });
-    nucleiPlot_ = new PlotView(tr("Nuclei"), formatCount);
+    nucleiPlot_ = new PlotView(formatCount);
+    dosePlot_ = new PlotView([](double value) {
+        return toText(formatDoseRate(value));
+    });
 
+    const QStringList columns = {tr("Nuclide"), tr("Half-life"),
+                                 tr("Random run"),
+                                 tr("Average"), tr("Activity"),
+                                 tr("Dose rate")};
     members_ = new QTableWidget;
-    members_->setColumnCount(5);
-    members_->setHorizontalHeaderLabels({tr("Nuclide"), tr("Half-life"),
-                                         tr("Nuclei (random run)"),
-                                         tr("Nuclei (average)"),
-                                         tr("Activity")});
+    members_->setColumnCount(static_cast<int>(columns.size()));
+    members_->setHorizontalHeaderLabels(columns);
     members_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     members_->verticalHeader()->hide();
     members_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -261,6 +144,7 @@ QWidget* MainWindow::createResults() {
     tabs_->addTab(activityPlot_, tr("Activity"));
     tabs_->addTab(powerPlot_, tr("Power"));
     tabs_->addTab(nucleiPlot_, tr("Nuclei"));
+    tabs_->addTab(dosePlot_, tr("Dose"));
     tabs_->addTab(members_, tr("Table"));
 
     auto* options = new QWidget;
@@ -304,7 +188,7 @@ QWidget* MainWindow::createResults() {
     column->setContentsMargins(0, 4, 6, 2);
 
     connect(rare, &QCheckBox::toggled, chainView_, &ChainView::setRareVisible);
-    for (PlotView* plot : {activityPlot_, powerPlot_, nucleiPlot_}) {
+    for (PlotView* plot : plots()) {
         connect(logValues, &QCheckBox::toggled, plot,
                 &PlotView::setLogarithmicValues);
         connect(randomRun, &QCheckBox::toggled, plot,
@@ -324,44 +208,143 @@ QWidget* MainWindow::createResults() {
 void MainWindow::createMenus() {
 
     QMenu* file = menuBar()->addMenu(tr("&File"));
+    file->addAction(tr("&New"), this, &MainWindow::newSample)
+        ->setShortcut(QKeySequence::New);
+    file->addAction(tr("&Open..."), this, &MainWindow::chooseFileToOpen)
+        ->setShortcut(QKeySequence::Open);
+    file->addAction(tr("&Save"), this, &MainWindow::save)
+        ->setShortcut(QKeySequence::Save);
+    file->addAction(tr("Save &as..."), this, &MainWindow::saveAs)
+        ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    file->addSeparator();
     exportData_ = file->addAction(tr("&Export data..."), this,
                                   &MainWindow::exportData);
-    exportData_->setShortcut(QKeySequence::Save);
     exportPicture_ = file->addAction(tr("Save &picture..."), this,
                                      &MainWindow::exportPicture);
     file->addSeparator();
-    QAction* quit = file->addAction(tr("&Quit"), this, &QWidget::close);
-    quit->setShortcut(QKeySequence::Quit);
+    file->addAction(tr("&Quit"), this, &QWidget::close)
+        ->setShortcut(QKeySequence::Quit);
 
-    QMenu* examples = menuBar()->addMenu(tr("E&xamples"));
-    for (const Example& example : EXAMPLES) {
-        examples->addAction(tr(example.title), this, [this, &example] {
-            setSample(example.nuclide, example.amount, example.amountUnit,
-                      example.time, example.timeUnit, example.logarithmic);
-        });
-    }
+    createExampleMenu();
+
+    QMenu* tools = menuBar()->addMenu(tr("&Tools"));
+    tools->addAction(tr("&Nuclide chart..."), this, &MainWindow::showChart);
+    tools->addAction(tr("&Dating..."), this, &MainWindow::showDating);
+
+    createExtensionMenu();
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
     help->addAction(tr("&About"), this, &MainWindow::showAbout);
 }
 
-void MainWindow::setSample(const QString& nuclide, const QString& amount,
-                           const QString& amountUnit, const QString& time,
-                           const QString& timeUnit, bool logarithmic) {
-    nuclide_->setText(nuclide);
-    nuclideEdited();
-    amount_->setText(amount);
-    chooseUnit(amountUnit_, amountUnit);
-    if (!time.isEmpty()) {
-        time_->setText(time);
-        chooseUnit(timeUnit_, timeUnit);
+void MainWindow::createExampleMenu() {
+
+    QMenu* menu = menuBar()->addMenu(tr("E&xamples"));
+    const QDir folder(":/examples");
+    for (const QString& name : folder.entryList(QDir::Files, QDir::Name)) {
+
+        QFile file(folder.filePath(name));
+        if (!file.open(QIODevice::ReadOnly)) continue;
+        std::istringstream text(file.readAll().toStdString());
+        const Scenario scenario = readScenario(text);
+
+        menu->addAction(QString::fromStdString(scenario.name), this,
+                        [this, scenario] {
+                            if (!mayDiscard()) return;
+                            setScenario(scenario);
+                        });
     }
-    logTime_->setChecked(logarithmic);
-    simulateSample();
 }
 
-QString MainWindow::message() const {
-    return warning_;
+void MainWindow::createExtensionMenu() {
+
+    QMenu* menu = menuBar()->addMenu(tr("Ex&tensions"));
+    const QSettings settings;
+    for (const ExtensionInfo& info : availableExtensions()) {
+        QAction* action = menu->addAction(info.title);
+        action->setCheckable(true);
+        action->setStatusTip(info.description);
+        extensionActions_[info.id] = action;
+        connect(action, &QAction::toggled, this, [this, id = info.id](bool on) {
+            setExtensionEnabled(id, on);
+        });
+        if (settings.value("extensions/" + info.id, false).toBool()) {
+            action->setChecked(true);
+        }
+    }
+    if (menu->isEmpty()) menu->addAction(tr("None"))->setEnabled(false);
+}
+
+void MainWindow::setExtensionEnabled(const QString& id, bool on) {
+
+    QAction* action = extensionActions_.at(id);
+    if (action->isChecked() != on) {
+        action->setChecked(on);     // comes back here
+        return;
+    }
+    QSettings().setValue("extensions/" + id, on);
+
+    const auto found = extensions_.find(id);
+    if (on && found == extensions_.end()) {
+        for (const ExtensionInfo& info : availableExtensions()) {
+            if (info.id != id) continue;
+            Extension* extension = info.create();
+            extensions_[id] = extension;
+            const int tab = tabs_->addTab(extension, info.title);
+            if (isVisible()) tabs_->setCurrentIndex(tab);
+        }
+        updateExtensions();
+    } else if (!on && found != extensions_.end()) {
+        tabs_->removeTab(tabs_->indexOf(found->second));
+        delete found->second;
+        extensions_.erase(found);
+    }
+}
+
+void MainWindow::updateExtensions() {
+    const ExtensionData data{result_.get(), &data_.gammas, &data_.materials,
+                             geometry_};
+    for (const auto& [id, extension] : extensions_) {
+        extension->setData(data);
+        if (result_) extension->setMoment(moment_->value());
+    }
+}
+
+void MainWindow::setScenario(const Scenario& scenario) {
+    form_->setScenario(scenario);
+    setFile({});
+    runSimulation();
+}
+
+void MainWindow::runSimulation() {
+
+    try {
+        const Scenario scenario = form_->scenario();
+
+        Geometry geometry;
+        geometry.distance = parseLength(scenario.distance);
+        geometry.shield = scenario.shield;
+        geometry.thickness =
+            scenario.shield.empty() ? 0.0 : parseLength(scenario.thickness);
+
+        auto result = std::make_unique<Result>(
+            simulate(data_.nuclides, scenario, STEPS));
+
+        std::vector<GammaDose> doses;
+        for (const ChainMember& member : result->chain.members()) {
+            doses.push_back(gammaDose(data_.gammas.lines(member.nuclide),
+                                      data_.materials, geometry));
+        }
+
+        // The views point into the old result, so that has to stay until
+        // they have the new one.
+        std::swap(result_, result);
+        geometry_ = geometry;
+        dosePerDecay_ = std::move(doses);
+        showResult(scenario.logarithmic);
+    } catch (const std::exception& error) {
+        clearResult(toText(error.what()));
+    }
 }
 
 void MainWindow::setWarning(const QString& text) {
@@ -369,86 +352,14 @@ void MainWindow::setWarning(const QString& text) {
     chainView_->setWarning(text);
 }
 
-// Runs on every key press, so an unfinished name is not an error yet.
-void MainWindow::nuclideEdited() {
-
-    const Nuclide* before = parent_;
-    try {
-        parent_ = &table_.parse(nuclide_->text().trimmed().toStdString());
-    } catch (const std::invalid_argument&) {
-        parent_ = nullptr;
-    }
-
-    if (parent_ == nullptr) {
-        facts_->clear();
-        return;
-    }
-
-    QString text = tr("Half-life: %1").arg(toText(describeHalfLife(parent_)));
-    if (parent_->atomicMass > 0.0) {
-        text += tr("\nAtomic mass: %1 u").arg(parent_->atomicMass, 0, 'f', 4);
-    }
-    if (parent_->decaysMeasurably()) {
-        text += tr("\nOne gram: %1")
-                    .arg(toText(formatActivity(parseAmount("1g", *parent_) *
-                                               parent_->decayConstant())));
-    }
-    facts_->setText(text);
-    if (parent_ != before) useFiveHalfLives();
-}
-
-void MainWindow::useFiveHalfLives() {
-    if (parent_ == nullptr || !parent_->decaysMeasurably()) return;
-    const double seconds = 5.0 * parent_->halfLife;
-    const TimeUnit unit = suitableTimeUnit(seconds);
-    time_->setText(QString::number(seconds / unit.seconds, 'g', 4));
-    chooseUnit(timeUnit_, toText(unit.name));
-}
-
-void MainWindow::simulateSample() {
-
-    try {
-        const Nuclide& parent =
-            table_.parse(nuclide_->text().trimmed().toStdString());
-        if (!parent.decaysMeasurably()) {
-            throw std::invalid_argument(
-                parent.name() + (parent.stable
-                                     ? " is stable: it does not decay"
-                                     : " has no measured half-life"));
-        }
-
-        const double nuclei =
-            parseAmount(quantity(amount_, amountUnit_), parent);
-        if (nuclei < 1.0) {
-            throw std::invalid_argument("That is less than one nucleus");
-        }
-        const double duration = parseTime(quantity(time_, timeUnit_));
-        const bool logarithmic = logTime_->isChecked();
-
-        auto chain = std::make_unique<DecayChain>(table_, parent);
-        std::mt19937_64 rng(static_cast<std::uint64_t>(seed_->value()));
-        std::vector<Sample> samples = simulate(
-            *chain, nuclei, timeSteps(duration, STEPS, logarithmic), rng);
-
-        // The view points into the old chain, so let go of that first.
-        chainView_->setChain(nullptr);
-        chain_ = std::move(chain);
-        samples_ = std::move(samples);
-        showResult(logarithmic);
-    } catch (const std::exception& error) {
-        clearResult(toText(error.what()));
-    }
-}
-
 void MainWindow::clearResult(const QString& message) {
 
     if (playing_->isActive()) togglePlaying();
     chainView_->setChain(nullptr);
-    chain_.reset();
-    samples_.clear();
-    for (PlotView* plot : {activityPlot_, powerPlot_, nucleiPlot_}) {
-        plot->setData({}, false, {});
-    }
+    for (PlotView* plot : plots()) plot->setData({}, false, {});
+    const std::unique_ptr<Result> old = std::move(result_);
+    updateExtensions();
+
     members_->setRowCount(0);
     momentText_->clear();
     chainView_->setSampleText({});
@@ -463,52 +374,61 @@ void MainWindow::showResult(bool logarithmic) {
 
     if (playing_->isActive()) togglePlaying();
 
+    const DecayChain& chain = result_->chain;
+    const std::vector<Sample>& samples = result_->samples;
     std::vector<double> times;
-    for (const Sample& sample : samples_) times.push_back(sample.time);
+    for (const Sample& sample : samples) times.push_back(sample.time);
 
-    std::vector<PlotSeries> activity;
+    // The common members get the first colors, so that the lines that matter
+    // differ. A nuclide has the same color in all graphs.
+    const std::vector<double> reach = chain.reachProbability();
+    std::vector<QColor> colors(chain.size());
+    int used = 0;
+    for (const bool common : {true, false}) {
+        for (std::size_t i = 0; i < chain.size(); i++) {
+            if ((reach[i] >= 0.01) != common) continue;
+            colors[i] = chain.members()[i].nuclide == nullptr
+                            ? QColor(0xa0, 0xa0, 0xa0)
+                            : seriesColor(used++);
+        }
+    }
+
     std::vector<PlotSeries> nuclei;
-    for (std::size_t i = 0; i < chain_->size(); i++) {
-        const ChainMember& member = chain_->members()[i];
-        PlotSeries count{toText(member.name), {}, {}, {}};
-        for (const Sample& sample : samples_) {
+    std::vector<PlotSeries> activity;
+    std::vector<PlotSeries> dose;
+    for (std::size_t i = 0; i < chain.size(); i++) {
+        const ChainMember& member = chain.members()[i];
+        PlotSeries count{toText(member.name), colors[i], {}, {}};
+        for (const Sample& sample : samples) {
             count.average.push_back(sample.expected[i]);
             count.run.push_back(sample.nuclei[i]);
         }
-        PlotSeries rate = count;
-        for (double& value : rate.average) value *= member.decayConstant;
-        for (double& value : rate.run) value *= member.decayConstant;
+        const auto scaled = [&count](double factor) {
+            PlotSeries series = count;
+            for (double& value : series.average) value *= factor;
+            for (double& value : series.run) value *= factor;
+            return series;
+        };
+        if (member.decayConstant > 0.0) {
+            activity.push_back(scaled(member.decayConstant));
+        }
+        if (dosePerDecay_[i].direct > 0.0) {
+            dose.push_back(
+                scaled(member.decayConstant * dosePerDecay_[i].direct));
+        }
         nuclei.push_back(std::move(count));
-        if (member.decayConstant > 0.0) activity.push_back(std::move(rate));
     }
-
-    // The common members get the first colors, so that the lines that matter
-    // differ. A nuclide has the same color in both graphs.
-    const std::vector<double> reach = chain_->reachProbability();
-    int color = 0;
-    for (std::size_t i = 0; i < nuclei.size(); i++) {
-        if (reach[i] >= 0.01) nuclei[i].color = seriesColor(color++);
+    if (chain.parents().size() > 1) {
+        activity.insert(activity.begin(), sumOf(activity, tr("total")));
     }
-    for (std::size_t i = 0; i < nuclei.size(); i++) {
-        if (chain_->members()[i].nuclide == nullptr) {
-            nuclei[i].color = QColor(0xa0, 0xa0, 0xa0);
-        }
-    }
-    for (PlotSeries& series : nuclei) {
-        if (!series.color.isValid()) series.color = seriesColor(color++);
-    }
-    for (PlotSeries& series : activity) {
-        for (const PlotSeries& other : nuclei) {
-            if (other.name == series.name) series.color = other.color;
-        }
-    }
+    if (dose.size() > 1) dose.insert(dose.begin(), sumOf(dose, tr("total")));
 
     std::vector<PlotSeries> power = {{tr("alpha"), alphaColor(), {}, {}},
                                      {tr("beta"), betaColor(), {}, {}},
                                      {tr("gamma"), gammaColor(), {}, {}}};
-    for (const Sample& sample : samples_) {
-        const RadiatedPower average = radiatedPower(*chain_, sample.expected);
-        const RadiatedPower run = radiatedPower(*chain_, sample.nuclei);
+    for (const Sample& sample : samples) {
+        const RadiatedPower average = radiatedPower(chain, sample.expected);
+        const RadiatedPower run = radiatedPower(chain, sample.nuclei);
         power[0].average.push_back(average.alpha);
         power[1].average.push_back(average.beta);
         power[2].average.push_back(average.gamma);
@@ -520,100 +440,132 @@ void MainWindow::showResult(bool logarithmic) {
     activityPlot_->setData(times, logarithmic, std::move(activity));
     powerPlot_->setData(times, logarithmic, std::move(power));
     nucleiPlot_->setData(times, logarithmic, std::move(nuclei));
+    dosePlot_->setData(times, logarithmic, std::move(dose));
 
-    chainView_->setChain(chain_.get());
+    chainView_->setChain(&chain);
     select({});
 
-    QStringList notes;
-    std::vector<std::string> reasons =
-        missingPower(*chain_, samples_.front().expected);
-    for (const std::string& reason :
-         missingPower(*chain_, samples_.back().expected)) {
-        if (std::find(reasons.begin(), reasons.end(), reason) ==
-            reasons.end()) {
-            reasons.push_back(reason);
+    QStringList warnings;
+    for (const Sample* sample : {&samples.front(), &samples.back()}) {
+        for (const std::string& reason :
+             missingPower(chain, sample->expected)) {
+            const QString text =
+                tr("The radiated power is too low: %1.").arg(toText(reason));
+            if (!warnings.contains(text)) warnings << text;
         }
     }
-    for (const std::string& reason : reasons) {
-        notes << tr("The radiated power is too low: %1.").arg(toText(reason));
-    }
-    setWarning(notes.join('\n'));
+    setWarning(warnings.join('\n'));
 
-    const Nuclide& parent = *chain_->members()[0].nuclide;
-    chainView_->setSampleText(
-        {toText(parent.name()),
-         tr("Half-life %1").arg(toText(describeHalfLife(&parent))),
-         tr("Amount %1 %2").arg(amount_->text().trimmed(),
-                               amountUnit_->currentText()),
-         tr("Time %1").arg(toText(formatTime(samples_.back().time)))});
+    QStringList sampleText = {form_->sampleName()};
+    sampleText << tr("Time %1").arg(toText(formatTime(times.back())));
+    if (geometry_.shield.empty()) {
+        sampleText << tr("Dose at %1 m, no shield").arg(geometry_.distance);
+    } else {
+        sampleText << tr("Dose at %1 m behind %2 mm of %3")
+                          .arg(geometry_.distance)
+                          .arg(geometry_.thickness * 1000.0)
+                          .arg(tr(geometry_.shield.c_str()));
+    }
+    chainView_->setSampleText(sampleText);
 
     results_->setEnabled(true);
     exportData_->setEnabled(true);
     exportPicture_->setEnabled(true);
 
-    const QSignalBlocker blocker(moment_);
-    moment_->setRange(0, static_cast<int>(samples_.size()) - 1);
-    moment_->setValue(moment_->maximum());
+    {
+        const QSignalBlocker blocker(moment_);
+        moment_->setRange(0, static_cast<int>(samples.size()) - 1);
+        moment_->setValue(moment_->maximum());
+    }
+    updateExtensions();
     showMoment(moment_->maximum());
 }
 
 void MainWindow::showMoment(int index) {
 
-    if (index < 0 || index >= static_cast<int>(samples_.size())) return;
+    if (!result_ || index < 0 ||
+        index >= static_cast<int>(result_->samples.size())) {
+        return;
+    }
     if (moment_->value() != index) {
         moment_->setValue(index);   // comes back here
         return;
     }
 
-    const Sample& sample = samples_[static_cast<std::size_t>(index)];
-    for (PlotView* plot : {activityPlot_, powerPlot_, nucleiPlot_}) {
-        plot->setCursor(index);
-    }
+    const DecayChain& chain = result_->chain;
+    const Sample& sample = result_->samples[static_cast<std::size_t>(index)];
+    for (PlotView* plot : plots()) plot->setCursor(index);
+    for (const auto& [id, extension] : extensions_) extension->setMoment(index);
 
     std::vector<double> activities;
     double total = 0.0;
-    for (std::size_t i = 0; i < chain_->size(); i++) {
-        activities.push_back(chain_->members()[i].decayConstant *
-                             sample.expected[i]);
-        total += activities.back();
+    GammaDose dose;
+    for (std::size_t i = 0; i < chain.size(); i++) {
+        const double activity =
+            chain.members()[i].decayConstant * sample.expected[i];
+        activities.push_back(activity);
+        total += activity;
+        dose.direct += activity * dosePerDecay_[i].direct;
+        dose.withScatter += activity * dosePerDecay_[i].withScatter;
     }
     chainView_->setActivities(activities);
 
     momentText_->setText(sample.time > 0.0 ? toText(formatTime(sample.time))
                                            : tr("start"));
-    chainView_->setMomentText(
-        {tr("At %1").arg(momentText_->text()),
-         tr("Total activity: %1").arg(toText(formatActivity(total))),
-         tr("Radiated power: %1")
-             .arg(toText(formatPower(
-                 radiatedPower(*chain_, sample.expected).total()))),
-         tr("%1 left: %2%")
-             .arg(toText(chain_->members()[0].name),
-                  QString::number(100.0 * sample.expected[0] /
-                                      samples_.front().expected[0],
-                                  'g', 4))});
-    fillTable();
+    QStringList lines;
+    lines << tr("At %1").arg(momentText_->text())
+          << tr("Total activity: %1").arg(toText(formatActivity(total)))
+          << tr("Radiated power: %1")
+                 .arg(toText(formatPower(
+                     radiatedPower(chain, sample.expected).total())));
+    if (dose.withScatter > dose.direct * 1.05) {
+        lines << tr("Gamma dose rate: %1, about %2 with scatter")
+                     .arg(toText(formatDoseRate(dose.direct)),
+                          toText(formatDoseRate(dose.withScatter)));
+    } else {
+        lines << tr("Gamma dose rate: %1")
+                     .arg(toText(formatDoseRate(dose.direct)));
+    }
+
+    // The last collection up to this moment.
+    const Collected* last = nullptr;
+    for (const Collected& taken : result_->collected) {
+        if (taken.time <= sample.time) last = &taken;
+    }
+    if (last != nullptr) {
+        double activity = 0.0;
+        for (std::size_t i = 0; i < chain.size(); i++) {
+            activity += chain.members()[i].decayConstant * last->expected[i];
+        }
+        lines << tr("Collected at %1: %2")
+                     .arg(toText(formatTime(last->time)),
+                          toText(formatActivity(activity)));
+    }
+    chainView_->setMomentText(lines);
+    fillTable(index);
 }
 
-void MainWindow::fillTable() {
+void MainWindow::fillTable(int index) {
 
-    const Sample& sample =
-        samples_[static_cast<std::size_t>(moment_->value())];
-    members_->setRowCount(static_cast<int>(chain_->size()));
+    const Sample& sample = result_->samples[static_cast<std::size_t>(index)];
+    const DecayChain& chain = result_->chain;
+    members_->setRowCount(static_cast<int>(chain.size()));
 
-    for (std::size_t i = 0; i < chain_->size(); i++) {
-        const ChainMember& member = chain_->members()[i];
+    for (std::size_t i = 0; i < chain.size(); i++) {
+        const ChainMember& member = chain.members()[i];
+        const double activity = member.decayConstant * sample.expected[i];
         const QString cells[] = {
             toText(member.name),
             toText(describeHalfLife(member.nuclide)),
             formatCount(sample.nuclei[i]),
             formatCount(sample.expected[i]),
-            member.decayConstant > 0.0
-                ? toText(formatActivity(member.decayConstant *
-                                        sample.expected[i]))
+            member.decayConstant > 0.0 ? toText(formatActivity(activity))
+                                       : QStringLiteral("-"),
+            dosePerDecay_[i].direct > 0.0
+                ? toText(formatDoseRate(activity * dosePerDecay_[i].direct))
                 : QStringLiteral("-"),
         };
-        for (int column = 0; column < 5; column++) {
+        for (int column = 0; column < members_->columnCount(); column++) {
             const int row = static_cast<int>(i);
             QTableWidgetItem* item = members_->item(row, column);
             if (item == nullptr) {
@@ -633,8 +585,9 @@ void MainWindow::select(const QString& name) {
 
     selected_ = name == selected_ ? QString() : name;
     chainView_->setSelected(selected_);
-    activityPlot_->setHighlighted(selected_);
-    nucleiPlot_->setHighlighted(selected_);
+    for (PlotView* plot : {activityPlot_, nucleiPlot_, dosePlot_}) {
+        plot->setHighlighted(selected_);
+    }
 
     members_->clearSelection();
     for (int row = 0; row < members_->rowCount(); row++) {
@@ -650,23 +603,122 @@ void MainWindow::togglePlaying() {
 
     if (playing_->isActive()) {
         playing_->stop();
-    } else if (hasResult()) {
+    } else if (result_) {
         if (moment_->value() == moment_->maximum()) moment_->setValue(0);
         playing_->start();
     }
     play_->setText(playing_->isActive() ? tr("Pause") : tr("Play"));
 }
 
+void MainWindow::setEdited(bool edited) {
+    setWindowModified(edited);
+}
+
+void MainWindow::setFile(const QString& path) {
+    file_ = path;
+    const QString name =
+        path.isEmpty() ? form_->sampleName() : QFileInfo(path).fileName();
+    setWindowTitle(name + QStringLiteral("[*] - OpenDecay"));
+    setEdited(false);
+}
+
+// Asks what to do with changes that are not saved.
+bool MainWindow::mayDiscard() {
+
+    if (!isWindowModified()) return true;
+    const auto answer = QMessageBox::question(
+        this, tr("OpenDecay"), tr("Save the changes to this sample?"),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (answer == QMessageBox::Save) return save();
+    return answer == QMessageBox::Discard;
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (mayDiscard()) event->accept();
+    else event->ignore();
+}
+
+void MainWindow::newSample() {
+    if (!mayDiscard()) return;
+    form_->setScenario({});
+    setFile({});
+    clearResult(tr("Add an isotope to start."));
+}
+
+void MainWindow::chooseFileToOpen() {
+    if (!mayDiscard()) return;
+    const QString path =
+        QFileDialog::getOpenFileName(this, tr("Open"), {}, tr(FILE_TYPES));
+    if (!path.isEmpty()) openFile(path);
+}
+
+bool MainWindow::openFile(const QString& path) {
+    try {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            throw std::runtime_error(file.errorString().toStdString());
+        }
+        std::istringstream text(file.readAll().toStdString());
+        const Scenario scenario = readScenario(text);
+        form_->setScenario(scenario);
+        setFile(path);
+        runSimulation();
+        return true;
+    } catch (const std::exception& error) {
+        QMessageBox::warning(this, tr("Open"),
+                             tr("Could not open %1:\n%2")
+                                 .arg(path, toText(error.what())));
+        return false;
+    }
+}
+
+bool MainWindow::save() {
+    return file_.isEmpty() ? saveAs() : saveFile(file_);
+}
+
+bool MainWindow::saveAs() {
+    QString name = form_->sampleName();
+    name.replace(QChar('/'), QChar('-'));
+    QString path = QFileDialog::getSaveFileName(
+        this, tr("Save"), file_.isEmpty() ? name + ".opendecay" : file_,
+        tr(FILE_TYPES));
+    if (path.isEmpty()) return false;
+    if (QFileInfo(path).suffix().isEmpty()) path += ".opendecay";
+    return saveFile(path);
+}
+
+bool MainWindow::saveFile(const QString& path) {
+    try {
+        std::ostringstream text;
+        writeScenario(text, form_->scenario());
+        QFile file(path);
+        const QByteArray bytes = QByteArray::fromStdString(text.str());
+        if (!file.open(QIODevice::WriteOnly) ||
+            file.write(bytes) != bytes.size() || !file.flush()) {
+            throw std::runtime_error(file.errorString().toStdString());
+        }
+        setFile(path);
+        statusBar()->showMessage(tr("Saved %1").arg(path), 5000);
+        return true;
+    } catch (const std::exception& error) {
+        QMessageBox::warning(this, tr("Save"),
+                             tr("Could not save %1:\n%2")
+                                 .arg(path, toText(error.what())));
+        return false;
+    }
+}
+
 void MainWindow::exportData() {
 
-    if (!hasResult()) return;
-    const QString path = QFileDialog::getSaveFileName(
-        this, tr("Export data"),
-        toText(chain_->members()[0].name) + ".csv", tr("CSV files (*.csv)"));
+    if (!result_) return;
+    const QString path =
+        QFileDialog::getSaveFileName(this, tr("Export data"), "simulation.csv",
+                                     tr("CSV files (*.csv)"));
     if (path.isEmpty()) return;
 
     try {
-        exportCSV(path.toStdString(), *chain_, samples_);
+        exportCSV(QFile::encodeName(path).toStdString(), result_->chain,
+                  result_->samples);
         statusBar()->showMessage(tr("Saved %1").arg(path), 5000);
     } catch (const std::exception& error) {
         QMessageBox::warning(this, tr("Export data"), toText(error.what()));
@@ -675,10 +727,10 @@ void MainWindow::exportData() {
 
 void MainWindow::exportPicture() {
 
-    if (!hasResult()) return;
-    const QString path = QFileDialog::getSaveFileName(
-        this, tr("Save picture"),
-        toText(chain_->members()[0].name) + ".png", tr("PNG images (*.png)"));
+    if (!result_) return;
+    const QString path =
+        QFileDialog::getSaveFileName(this, tr("Save picture"), "simulation.png",
+                                     tr("PNG images (*.png)"));
     if (path.isEmpty()) return;
 
     if (results_->grab().save(path, "PNG")) {
@@ -689,12 +741,34 @@ void MainWindow::exportPicture() {
     }
 }
 
+void MainWindow::showChart() {
+
+    if (chart_ == nullptr) {
+        auto* chart = new NuclideChart(data_.nuclides, this);
+        connect(chart, &NuclideChart::chosen, this,
+                [this](const QString& name) {
+                    form_->addComponent({name.toStdString(), "1 MBq"});
+                    runSimulation();
+                });
+        chart_ = chart;
+    }
+    chart_->show();
+    chart_->raise();
+    chart_->activateWindow();
+}
+
+void MainWindow::showDating() {
+    DatingDialog dialog(data_.nuclides, this);
+    dialog.exec();
+}
+
 void MainWindow::showAbout() {
     QMessageBox::about(
         this, tr("About"),
         tr("<h3>OpenDecay</h3>"
            "<p>An early version, still in progress. MIT license.</p>"
            "<p>Ground states: IAEA LiveChart of Nuclides (ENSDF).<br>"
-           "Excited states and energies: ENDF/B-VIII.1, NNDC.</p>"
+           "Excited states, energies and gamma rays: ENDF/B-VIII.1, NNDC.<br>"
+           "Shielding: NIST X-Ray Mass Attenuation Coefficients, ANS-6.4.3.</p>"
            "<p>For learning only. Do not use it for radiation safety.</p>"));
 }

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <random>
@@ -13,8 +14,10 @@
 
 #include "decay_chain.h"
 #include "export.h"
+#include "gamma.h"
 #include "nuclide.h"
 #include "radiation.h"
+#include "scenario.h"
 #include "simulation.h"
 #include "units.h"
 
@@ -22,36 +25,41 @@ namespace {
 
 const char* const USAGE =
     "Usage: decay NUCLIDE [options]\n"
+    "       decay --open FILE [options]\n"
     "\n"
     "  decay C-14\n"
     "  decay Tc-99m\n"
     "  decay Rn-222 --amount 1MBq --time 5h\n"
     "  decay U-238 --amount 1g --time 10Gy --log\n"
+    "  decay Cs-137 --amount 1MBq --distance 30cm --shield lead 1cm\n"
     "\n"
     "Options:\n"
     "  --amount X   grams (1mg), activity (3.7MBq, 1uCi) or nuclei (1e6)\n"
     "               default: 1000000 nuclei\n"
+    "  --add N X    add another isotope: --add U-235 7mg\n"
     "  --time X     how long to simulate (90min, 8d, 5ky)\n"
     "               default: five half-lives\n"
     "  --steps N    number of time steps, default 200\n"
     "  --log        space the time steps logarithmically\n"
     "  --seed N     repeat an earlier run\n"
+    "  --distance X where to calculate the gamma dose rate, default 1m\n"
+    "  --shield M X water, aluminium, concrete, iron or lead, and how thick\n"
+    "  --open FILE  read a sample that was saved (.opendecay)\n"
+    "  --save FILE  save this sample\n"
     "  --out FILE   where to write the data, default simulation.csv\n"
     "  --chain      only show the decay chain\n"
-    "  --data FILE  use another nuclide table\n"
+    "  --data DIR   folder with the nuclide data\n"
     "  --help       show this text\n";
 
 struct Options {
-    std::string nuclide;
-    std::string amount = "1000000";
-    std::string time;
+    Scenario scenario;
+    std::string open;
+    std::string save;
     std::string output = "simulation.csv";
-    std::string data = DATA_FOLDER "/nuclides.csv";
+    std::string data;
     int steps = 200;
-    bool logarithmic = false;
     bool chainOnly = false;
     bool help = false;
-    std::uint64_t seed = 0;
 };
 
 std::uint64_t parseWhole(const std::string& option, const std::string& text,
@@ -73,8 +81,20 @@ std::uint64_t parseWhole(const std::string& option, const std::string& text,
 
 Options parseOptions(int argc, char* argv[]) {
 
+    // The file comes first, so that the other options can change what is in it.
     Options options;
-    options.seed = std::random_device{}();
+    Scenario& scenario = options.scenario;
+    scenario.seed = std::random_device{}();
+    for (int i = 1; i + 1 < argc; i++) {
+        if (std::string(argv[i]) == "--open") {
+            options.open = argv[i + 1];
+            scenario = openScenario(options.open);
+        }
+    }
+
+    std::string nuclide;
+    std::string amount;
+    std::vector<Component> added;
 
     for (int i = 1; i < argc; i++) {
 
@@ -86,8 +106,19 @@ Options parseOptions(int argc, char* argv[]) {
             return argv[++i];
         };
 
-        if (argument == "--amount") options.amount = value();
-        else if (argument == "--time") options.time = value();
+        if (argument == "--amount") amount = value();
+        else if (argument == "--add") {
+            const std::string name = value();
+            added.push_back({name, value()});
+        }
+        else if (argument == "--time") scenario.time = value();
+        else if (argument == "--distance") scenario.distance = value();
+        else if (argument == "--shield") {
+            scenario.shield = value();
+            scenario.thickness = value();
+        }
+        else if (argument == "--open") value();
+        else if (argument == "--save") options.save = value();
         else if (argument == "--out") options.output = value();
         else if (argument == "--data") options.data = value();
         else if (argument == "--steps") {
@@ -98,19 +129,49 @@ Options parseOptions(int argc, char* argv[]) {
             }
         }
         else if (argument == "--seed") {
-            options.seed = parseWhole(argument, value(), UINT64_MAX);
+            scenario.seed = parseWhole(argument, value(), UINT64_MAX);
         }
-        else if (argument == "--log") options.logarithmic = true;
+        else if (argument == "--log") scenario.logarithmic = true;
         else if (argument == "--chain") options.chainOnly = true;
         else if (argument == "--help" || argument == "-h") options.help = true;
         else if (argument[0] == '-') {
             throw std::invalid_argument("unknown option " + argument);
         }
-        else if (options.nuclide.empty()) options.nuclide = argument;
-        else throw std::invalid_argument("only one nuclide at a time");
+        else if (nuclide.empty()) nuclide = argument;
+        else {
+            throw std::invalid_argument(
+                "only one nuclide at a time; use --add for more");
+        }
     }
 
+    if (!nuclide.empty()) {
+        if (!options.open.empty()) {
+            throw std::invalid_argument(
+                "use --add to add an isotope to a saved sample");
+        }
+        scenario.components = {{nuclide, amount.empty() ? "1000000" : amount}};
+        scenario.name = nuclide;
+    } else if (!amount.empty()) {
+        throw std::invalid_argument("--amount needs a nuclide");
+    }
+    scenario.components.insert(scenario.components.end(), added.begin(),
+                               added.end());
     return options;
+}
+
+// Next to the program if it was installed, or else in the source folder.
+std::string dataFolder(const Options& options, const char* program) {
+
+    if (!options.data.empty()) return options.data;
+    const std::string path = program;
+    const std::size_t slash = path.find_last_of("/\\");
+    const std::string folder =
+        slash == std::string::npos ? "." : path.substr(0, slash);
+    for (const std::string& place :
+         {folder + "/data", folder + "/../share/opendecay/data"}) {
+        if (std::ifstream(place + "/nuclides.csv")) return place;
+    }
+    return DATA_FOLDER;
 }
 
 void printChain(const DecayChain& chain) {
@@ -186,43 +247,127 @@ void printPower(const DecayChain& chain, const Sample& first,
     }
 }
 
-void run(const Options& options) {
+void printDose(const DecayChain& chain, const std::string& folder,
+               const Scenario& scenario, const Sample& first,
+               const Sample& last) {
 
-    const NuclideTable table = NuclideTable::fromFile(options.data);
-    const Nuclide& parent = table.parse(options.nuclide);
-    const DecayChain chain(table, parent);
+    const GammaTable gammas = GammaTable::fromFile(folder + "/gammas.csv");
+    const MaterialTable materials =
+        MaterialTable::fromFiles(folder + "/attenuation.csv",
+                                 folder + "/buildup.csv");
+    Geometry geometry;
+    geometry.distance = parseLength(scenario.distance);
+    if (!scenario.shield.empty()) {
+        geometry.shield = scenario.shield;
+        geometry.thickness = parseLength(scenario.thickness);
+    }
 
-    std::cout << "Decay chain of " << parent.name() << ":\n\n";
-    printChain(chain);
+    std::cout << "\nGamma dose rate in air at " << scenario.distance;
+    if (!scenario.shield.empty()) {
+        std::cout << " behind " << scenario.thickness << " of "
+                  << scenario.shield;
+    }
+    std::cout << ", not for safety:\n\n";
+
+    const auto row = [&](const char* name, const Sample& sample) {
+        GammaDose total;
+        for (std::size_t i = 0; i < chain.size(); i++) {
+            const ChainMember& member = chain.members()[i];
+            const GammaDose dose = gammaDose(gammas.lines(member.nuclide),
+                                             materials, geometry);
+            const double activity = member.decayConstant * sample.expected[i];
+            total.direct += activity * dose.direct;
+            total.withScatter += activity * dose.withScatter;
+        }
+        std::cout << "  " << std::left << std::setw(14) << name
+                  << formatDoseRate(total.direct);
+        if (total.withScatter > total.direct) {
+            std::cout << ", about " << formatDoseRate(total.withScatter)
+                      << " with scatter";
+        }
+        std::cout << '\n';
+    };
+    row("at the start", first);
+    row("at the end", last);
+}
+
+void printCollected(const DecayChain& chain,
+                    const std::vector<Collected>& collected) {
+
+    std::cout << "\nCollected:\n\n";
+    for (const Collected& taken : collected) {
+        double activity = 0.0;
+        for (std::size_t i = 0; i < chain.size(); i++) {
+            activity += chain.members()[i].decayConstant * taken.nuclei[i];
+        }
+        std::cout << "  " << std::left << std::setw(14)
+                  << formatTime(taken.time) << formatActivity(activity) << '\n';
+    }
+}
+
+void run(const Options& options, const char* program) {
+
+    const Scenario& scenario = options.scenario;
+    const std::string folder = dataFolder(options, program);
+    const NuclideTable table =
+        NuclideTable::fromFile(folder + "/nuclides.csv");
+
+    if (!options.save.empty()) {
+        saveScenario(options.save, scenario);
+        std::cout << "Sample saved to " << options.save << "\n\n";
+    }
+
+    std::vector<const Nuclide*> parents;
+    bool decays = false;
+    for (const Component& part : scenario.components) {
+        parents.push_back(&table.parse(part.nuclide));
+    }
+    for (const Production& made : scenario.production) {
+        parents.push_back(&table.parse(made.nuclide));
+    }
+    for (const Nuclide* parent : parents) {
+        decays = decays || parent->decaysMeasurably();
+    }
+
+    std::cout << "Decay chain";
+    for (std::size_t i = 0; i < parents.size(); i++) {
+        std::cout << (i == 0 ? " of " : ", ") << parents[i]->name();
+    }
+    std::cout << ":\n\n";
+    printChain(DecayChain(table, parents));
     if (options.chainOnly) return;
 
-    if (!parent.decaysMeasurably()) {
-        std::cout << '\n' << parent.name()
-                  << " does not decay, so there is nothing to simulate.\n";
+    if (!decays) {
+        std::cout << "\nNothing here decays, so there is nothing to "
+                     "simulate.\n";
         return;
     }
 
-    const double nuclei = parseAmount(options.amount, parent);
-    if (nuclei < 1.0) {
-        throw std::invalid_argument("\"" + options.amount +
-                                    "\" is less than one nucleus");
+    const Result result = simulate(table, scenario, options.steps);
+    const DecayChain& chain = result.chain;
+    const Sample& first = result.samples.front();
+    const Sample& last = result.samples.back();
+
+    std::cout << "\nStart:\n\n";
+    for (std::size_t i = 0; i < scenario.components.size(); i++) {
+        const std::size_t member = chain.parents()[i];
+        std::cout << "  " << std::setprecision(6) << first.nuclei[member]
+                  << " nuclei of " << parents[i]->name() << ", "
+                  << formatActivity(parents[i]->decayConstant() *
+                                    first.nuclei[member]) << '\n';
     }
-    const double duration = options.time.empty() ? 5.0 * parent.halfLife
-                                                 : parseTime(options.time);
+    for (const Production& made : scenario.production) {
+        std::cout << "  " << made.rate << " nuclei of " << made.nuclide
+                  << " made per second for " << made.time << '\n';
+    }
+    std::cout << "\nSeed: " << scenario.seed << '\n';
 
-    std::mt19937_64 rng(options.seed);
-    const std::vector<Sample> samples = simulate(
-        chain, nuclei,
-        timeSteps(duration, options.steps, options.logarithmic), rng);
+    printResult(chain, last);
+    printPower(chain, first, last);
+    printDose(chain, folder, scenario, first, last);
+    if (!result.collected.empty()) printCollected(chain, result.collected);
 
-    std::cout << "\nStart: " << std::setprecision(6) << samples[0].nuclei[0]
-              << " nuclei of " << parent.name() << ", "
-              << formatActivity(parent.decayConstant() * samples[0].nuclei[0])
-              << "\nSeed: " << options.seed << '\n';
-    printResult(chain, samples.back());
-    printPower(chain, samples.front(), samples.back());
-
-    exportCSV(options.output, chain, samples);
+    exportCSV(options.output, chain, result.samples);
     std::cout << "\nData written to " << options.output << '\n';
 }
 
@@ -232,11 +377,12 @@ int main(int argc, char* argv[]) {
 
     try {
         const Options options = parseOptions(argc, argv);
-        if (options.help || options.nuclide.empty()) {
+        if (options.help || (options.scenario.components.empty() &&
+                             options.scenario.production.empty())) {
             (options.help ? std::cout : std::cerr) << USAGE;
             return options.help ? 0 : 1;
         }
-        run(options);
+        run(options, argv[0]);
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << '\n';
         return 1;

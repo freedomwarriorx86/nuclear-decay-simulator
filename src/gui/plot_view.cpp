@@ -33,8 +33,8 @@ QColor faded(QColor color, double opacity) {
 
 }  // namespace
 
-PlotView::PlotView(const QString& title, Formatter formatter, QWidget* parent)
-    : QWidget(parent), title_(title), formatter_(std::move(formatter)) {
+PlotView::PlotView(Formatter formatter, QWidget* parent)
+    : QWidget(parent), formatter_(std::move(formatter)) {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 

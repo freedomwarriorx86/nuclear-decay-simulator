@@ -1,0 +1,9 @@
+OpenDecay sample 1
+name: Natural uranium, freshly purified
+# Mass shares of natural uranium.
+component: U-238, 992.8 g
+component: U-235, 7.11 g
+component: U-234, 53 mg
+time: 1 Gy
+scale: logarithmic
+seed: 1
