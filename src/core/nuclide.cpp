@@ -191,3 +191,11 @@ const Nuclide& NuclideTable::parse(const std::string& text) const {
     }
     return *nuclide;
 }
+
+int NuclideTable::parseElement(const std::string& symbol) const {
+    const auto element = elements_.find(lowerCase(symbol));
+    if (element == elements_.end()) {
+        throw std::invalid_argument("\"" + symbol + "\" is not an element");
+    }
+    return element->second;
+}

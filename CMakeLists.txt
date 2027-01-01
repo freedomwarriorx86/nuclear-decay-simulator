@@ -19,6 +19,7 @@ add_library(opendecay_core STATIC
     src/core/export.cpp
     src/core/nuclide.cpp
     src/core/radiation.cpp
+    src/core/scenario.cpp
     src/core/simulation.cpp
     src/core/units.cpp
 )

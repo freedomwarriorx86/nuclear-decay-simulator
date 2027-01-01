@@ -8,7 +8,11 @@
 // "5730y", "8 d", "3.2min", "1.5Gy". Returns seconds.
 double parseTime(const std::string& text);
 
-// "1g", "20ug", "3.7MBq", "1Ci", or a plain number of nuclei.
+// "2 cm", "0.5m", "3mm". Returns meters.
+double parseLength(const std::string& text);
+
+// "1g", "20ug", "3.7MBq", "1Ci", or a number of nuclei ("1e6" or
+// "1e6 nuclei").
 double parseAmount(const std::string& text, const Nuclide& nuclide);
 
 struct TimeUnit {

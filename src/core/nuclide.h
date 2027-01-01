@@ -56,6 +56,9 @@ public:
     // with a readable message if there is no such nuclide.
     const Nuclide& parse(const std::string& text) const;
 
+    // The proton number of "Tc". Throws std::invalid_argument if unknown.
+    int parseElement(const std::string& symbol) const;
+
     using Key = std::tuple<int, int, int>;  // Z, A, state
     const std::map<Key, Nuclide>& nuclides() const { return nuclides_; }
 

@@ -5,6 +5,7 @@
 #include <exception>
 #include <iostream>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "decay_chain.h"
 #include "nuclide.h"
 #include "radiation.h"
+#include "scenario.h"
 #include "simulation.h"
 #include "units.h"
 
@@ -275,6 +277,159 @@ void testBinomial() {
     }
 }
 
+void testMixtures(const NuclideTable& table) {
+
+    // Two parents that share a daughter must give the sum of both chains.
+    const Nuclide& radium = table.parse("Ra-226");
+    const Nuclide& radon = table.parse("Rn-222");
+    const DecayChain both(table, {&radon, &radium});
+    const DecayChain one(table, radium);
+    const DecayChain two(table, radon);
+    const double t = 86400.0;
+    const Matrix all = both.transition(t);
+    const std::size_t lead = indexOf(both, "Pb-214");
+    check(both.size() == one.size(), "shared members appear once");
+    checkClose(all[both.parents()[1]][lead],
+               one.transition(t)[0][indexOf(one, "Pb-214")], 1e-12,
+               "a mixture treats its first parent right");
+    checkClose(all[both.parents()[0]][lead],
+               two.transition(t)[0][indexOf(two, "Pb-214")], 1e-12,
+               "a mixture treats its second parent right");
+
+    // Natural uranium: U-234 is in equilibrium with U-238.
+    Scenario uranium;
+    uranium.components = {{"U-238", "0.992742 g"},
+                          {"U-235", "0.007204 g"},
+                          {"U-234", "0.0000533 g"}};
+    uranium.time = "1 y";
+    const Result result = simulate(table, uranium, 10);
+    double activity = 0.0;
+    for (std::size_t i : result.chain.parents()) {
+        activity += result.samples[0].expected[i] *
+                    result.chain.members()[i].decayConstant;
+    }
+    checkClose(activity, 25280.0, 0.01,
+               "one gram of natural uranium has 25.3 kBq");
+}
+
+void testProduction(const NuclideTable& table) {
+
+    // Made at a constant rate, a nuclide saturates: the activity approaches
+    // the rate. After one half-life it is half way.
+    const DecayChain chain(table, table.parse("Mo-99"));
+    const double halfLife = table.parse("Mo-99").halfLife;
+    const std::size_t technetium = indexOf(chain, "Tc-99m");
+    const double rate = 1e6;
+    const double la = chain.members()[0].decayConstant;
+    const double lb = chain.members()[technetium].decayConstant;
+
+    std::mt19937_64 rng(3);
+    const std::vector<double> nothing(chain.size(), 0.0);
+    const Run run = simulate(chain, nothing,
+                             timeSteps(2 * halfLife, 7, false),
+                             {{0, rate, halfLife}}, {}, rng);
+    const Sample* stopped = nullptr;
+    for (const Sample& sample : run.samples) {
+        if (sample.time == halfLife) stopped = &sample;
+    }
+    check(stopped != nullptr, "there is a sample where production stops");
+    checkClose(stopped->expected[0] * la, rate / 2, 1e-10,
+               "production reaches half of saturation");
+    checkClose(run.samples.back().expected[0] * la, rate / 4, 1e-10,
+               "and decays after it stops");
+
+    // The daughter, against the exact solution.
+    double fraction = 0.0;
+    for (const ChainLink& link : chain.members()[0].links) {
+        if (link.target == technetium) fraction = link.fraction;
+    }
+    const double ea = std::exp(-la * halfLife);
+    const double eb = std::exp(-lb * halfLife);
+    checkClose(stopped->expected[technetium],
+               fraction * rate * ((1 - eb) / lb - (ea - eb) / (lb - la)),
+               1e-10, "the daughter grows in correctly");
+
+    // Everything ever made is still somewhere.
+    double total = 0.0;
+    double drawn = 0.0;
+    for (std::size_t i = 0; i < chain.size(); i++) {
+        total += run.samples.back().expected[i];
+        drawn += run.samples.back().nuclei[i];
+    }
+    checkClose(total, rate * halfLife, 1e-11, "no produced nuclei are lost");
+    check(std::abs(drawn - total) < 5 * std::sqrt(total),
+          "the random run produces the right number");
+
+    // Daily milking: the second collection is smaller by the decay of Mo-99.
+    std::vector<double> start(chain.size(), 0.0);
+    start[0] = 1e12;
+    const Run milked = simulate(chain, start, timeSteps(3.5 * 86400, 50, false),
+                                {}, {43, 86400.0}, rng);
+    check(milked.collected.size() == 3, "collects three times in 3.5 days");
+    checkClose(milked.collected[1].expected[technetium] /
+                   milked.collected[0].expected[technetium],
+               std::exp(-la * 86400.0), 1e-10,
+               "the second collection follows the parent");
+    bool emptied = false;
+    for (const Sample& sample : milked.samples) {
+        if (sample.time == 86400.0) emptied = sample.expected[technetium] == 0;
+    }
+    check(emptied, "nothing is left right after collecting");
+}
+
+void testFiles(const NuclideTable& table) {
+
+    Scenario scenario;
+    scenario.name = "Test: with a colon";
+    scenario.components = {{"U-238", "1 g"}, {"Cs-137", "3.7 MBq"}};
+    scenario.production = {{"Mo-99", 1.5e10, "7 d"}};
+    scenario.collectElement = "Tc";
+    scenario.collectInterval = "1 d";
+    scenario.time = "10 d";
+    scenario.logarithmic = true;
+    scenario.seed = 42;
+    scenario.distance = "30 cm";
+    scenario.shield = "lead";
+    scenario.thickness = "5 mm";
+
+    std::stringstream file;
+    writeScenario(file, scenario);
+    const Scenario copy = readScenario(file);
+    std::stringstream again;
+    writeScenario(again, copy);
+    check(file.str() == again.str() && copy.name == scenario.name &&
+              copy.components.size() == 2 && copy.production[0].rate == 1.5e10,
+          "a saved sample reads back the same");
+    check(simulate(table, scenario, 50).samples.back().nuclei ==
+              simulate(table, copy, 50).samples.back().nuclei,
+          "and gives the same run");
+
+    const auto rejects = [](const std::string& text, const std::string& what) {
+        std::istringstream input(text);
+        try {
+            readScenario(input);
+        } catch (const std::runtime_error& error) {
+            check(true, what + " (" + error.what() + ")");
+            return;
+        }
+        check(false, what);
+    };
+    rejects("", "rejects an empty file");
+    rejects("hello", "rejects another kind of file");
+    rejects("OpenDecay sample 2\n", "rejects a newer version");
+    rejects("OpenDecay sample 1\ncolour: red\n", "rejects unknown settings");
+    rejects("OpenDecay sample 1\ncomponent: U-238\n",
+            "rejects a component without an amount");
+    rejects("OpenDecay sample 1\nseed: many\n", "rejects a bad seed");
+
+    checkThrows([&] { simulate(table, Scenario(), 10); },
+                "an empty sample cannot be simulated");
+    Scenario lead;
+    lead.components = {{"Pb-206", "1 g"}};
+    checkThrows([&] { simulate(table, lead, 10); },
+                "a stable sample cannot be simulated");
+}
+
 void testSimulation(const NuclideTable& table) {
 
     // Bi-212 branches, and the simulation is run in uneven steps.
@@ -334,6 +489,9 @@ int main() {
         testExcitedStates(table);
         testRadiation(table);
         testTransition(table);
+        testMixtures(table);
+        testProduction(table);
+        testFiles(table);
         testBinomial();
         testSimulation(table);
     } catch (const std::exception& error) {

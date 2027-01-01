@@ -68,10 +68,20 @@ double parseTime(const std::string& text) {
         "ns, us, ms, s, min, h, d, y, ky, My or Gy");
 }
 
+double parseLength(const std::string& text) {
+
+    const auto [value, unit] = splitQuantity(text);
+    if (unit == "mm") return value * 1e-3;
+    if (unit == "cm") return value * 1e-2;
+    if (unit == "m") return value;
+    throw std::invalid_argument("\"" + text +
+                                "\" needs a length unit: mm, cm or m");
+}
+
 double parseAmount(const std::string& text, const Nuclide& nuclide) {
 
     const auto [value, unit] = splitQuantity(text);
-    if (unit.empty()) return value;
+    if (unit.empty() || unit == "nuclei") return value;
 
     const auto endsWith = [&unit = unit](const std::string& ending) {
         return unit.size() >= ending.size() &&
