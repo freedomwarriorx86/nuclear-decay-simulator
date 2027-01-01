@@ -21,3 +21,4 @@ TimeUnit suitableTimeUnit(double seconds);
 
 std::string formatTime(double seconds);         // "4.468 Gy"
 std::string formatActivity(double becquerel);   // "12.44 kBq"
+std::string formatPower(double watts);          // "567.6 mW"

@@ -13,7 +13,7 @@ This is an early version and still being developed. The long-term goal is a real
 
 ![Activities in the decay chain of radon-222 over five hours](radon.png)
 
-*1 MBq of pure radon-222. Its short-lived daughters build up until they all decay at the same rate. Solid lines are exact averages, faint lines are one simulated run.*
+*1 MBq of pure radon-222. Its short-lived daughters build up until they all decay at the same rate, and the radiated power rises with them. Solid lines are exact averages, faint lines are one simulated run.*
 
 ![Activities of molybdenum-99 and technetium-99m over four days](technetium.png)
 
@@ -36,6 +36,7 @@ ctest --test-dir build    # optional: run the tests
 ./build/decay Rn-222 --amount 1MBq --time 5h
 ./build/decay U-238 --amount 1g --time 10Gy --log
 ./build/decay Tc-99m --amount 500MBq --time 1d          # m: an excited (metastable) state
+./build/decay Pu-238 --amount 1kg --time 50y              # a space probe's power source
 ./build/decay Th-232 --chain                             # only show the chain
 ./build/decay --help
 ```
@@ -53,6 +54,7 @@ python3 plot_decay.py
 - **Data.** Half-lives, masses and decay modes of 3,448 nuclides and 738 excited states are in `data/nuclides.csv`. Ground states come from the [IAEA LiveChart of Nuclides](https://nds.iaea.org/livechart/), which is based on ENSDF. Excited states, and how often each decay ends in one, come from the [ENDF/B-VIII.1](https://www.nndc.bnl.gov/endf/) decay library, which also fills gaps in the IAEA table. `tools/update_nuclides.py` rebuilds the file.
 - **Chain.** Starting from the chosen nuclide, the program follows every decay mode to its daughters until it reaches stable nuclides.
 - **Odds.** For each time step it calculates the exact probability that a nucleus of one kind ends up as each other kind. Half-lives in one chain can range from billions of years to microseconds, and the size of the time step doesn't affect the accuracy.
+- **Radiation.** ENDF/B also gives the average alpha, beta and gamma energy of each decay. Multiplied by the activity, that is the power the sample radiates: 567 watts for a kilogram of plutonium-238, the fuel of the Voyager probes.
 - **Chance.** The nuclei are then shared out at random with those probabilities, a whole population at a time, so a gram (about 10²¹ nuclei) is as quick as a thousand nuclei.
 
 The simulation is a library without any interface code (`src/core`). The command line program (`src/cli`) is a thin layer on top.
@@ -60,7 +62,7 @@ The simulation is a library without any interface code (`src/core`). The command
 ## Limitations
 
 - Only excited states that ENDF/B lists as metastable are simulated. Shorter-lived ones are treated as decaying at once.
-- Fission products are counted as "other" and not followed. Emitted particles are not counted.
+- Fission products are counted as "other" and not followed, and the energy of fission is not included. The program says so when it matters, as for Cf-252.
 - Very rare cluster decays are left out.
 - There is no radiation dose or shielding, so don't use it for safety decisions.
 
@@ -79,7 +81,7 @@ The project began with two smaller programs that use made-up isotopes. They are 
 ## Ideas for next
 
 - Mixtures of several isotopes
-- Emitted radiation and its energy
+- Radiation spectra, dose and shielding
 - A graphical interface
 
 ## License

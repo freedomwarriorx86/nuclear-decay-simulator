@@ -11,6 +11,7 @@
 
 #include "decay_chain.h"
 #include "nuclide.h"
+#include "radiation.h"
 #include "simulation.h"
 #include "units.h"
 
@@ -160,6 +161,40 @@ void testExcitedStates(const NuclideTable& table) {
     check(table.parse("Ta-180m").stable, "Ta-180m is stable");
 }
 
+void testRadiation(const NuclideTable& table) {
+
+    const auto wattsPerGram = [&table](const std::string& name) {
+        const Nuclide& nuclide = table.parse(name);
+        const DecayChain chain(table, nuclide);
+        std::vector<double> nuclei(chain.size(), 0.0);
+        nuclei[0] = parseAmount("1g", nuclide);
+        return radiatedPower(chain, nuclei);
+    };
+
+    // Published heat output of isotopes used in space and industry.
+    checkClose(wattsPerGram("Pu-238").total(), 0.567, 0.01,
+               "one gram of Pu-238 gives 0.567 W");
+    checkClose(wattsPerGram("Am-241").total(), 0.114, 0.01,
+               "one gram of Am-241 gives 0.114 W");
+    checkClose(wattsPerGram("H-3").total(), 0.324, 0.01,
+               "one gram of tritium gives 0.324 W");
+
+    const RadiatedPower cobalt = wattsPerGram("Co-60");
+    check(cobalt.gamma > 20.0 * cobalt.beta && cobalt.alpha == 0.0,
+          "Co-60 gives off mostly gamma rays");
+
+    const DecayChain californium(table, table.parse("Cf-252"));
+    std::vector<double> nuclei(californium.size(), 0.0);
+    nuclei[0] = 1e6;
+    check(missingPower(californium, nuclei).size() == 1,
+          "warns about the fission energy of Cf-252");
+
+    const DecayChain radon(table, table.parse("Rn-222"));
+    nuclei.assign(radon.size(), 0.0);
+    nuclei[0] = 1e6;
+    check(missingPower(radon, nuclei).empty(), "no warning for Rn-222");
+}
+
 void testTransition(const NuclideTable& table) {
 
     // Pb-210 to Bi-210, against the two-member Bateman equation.
@@ -293,6 +328,7 @@ int main() {
         testKnownValues(table);
         testData(table);
         testExcitedStates(table);
+        testRadiation(table);
         testTransition(table);
         testBinomial();
         testSimulation(table);

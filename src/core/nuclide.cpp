@@ -58,8 +58,8 @@ DecayMode parseDecay(const std::string& text) {
 Nuclide parseLine(const std::string& line) {
 
     const std::vector<std::string> fields = split(line, ',');
-    if (fields.size() != 8) {
-        throw std::invalid_argument("expected 8 columns");
+    if (fields.size() != 11) {
+        throw std::invalid_argument("expected 11 columns");
     }
 
     Nuclide nuclide;
@@ -74,7 +74,11 @@ Nuclide parseLine(const std::string& line) {
     nuclide.limit = fields[5];
     if (!fields[6].empty()) nuclide.atomicMass = std::stod(fields[6]);
     if (!fields[7].empty()) {
-        for (const std::string& decay : split(fields[7], ';')) {
+        nuclide.energy = {true, std::stod(fields[7]), std::stod(fields[8]),
+                          std::stod(fields[9])};
+    }
+    if (!fields[10].empty()) {
+        for (const std::string& decay : split(fields[10], ';')) {
             nuclide.decays.push_back(parseDecay(decay));
         }
     }

@@ -17,6 +17,7 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 add_library(decay_core STATIC
     src/core/decay_chain.cpp
     src/core/nuclide.cpp
+    src/core/radiation.cpp
     src/core/simulation.cpp
     src/core/units.cpp
 )

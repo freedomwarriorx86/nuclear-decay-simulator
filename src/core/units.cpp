@@ -128,3 +128,13 @@ std::string formatActivity(double becquerel) {
     }
     return shortNumber(becquerel) + " Bq";
 }
+
+std::string formatPower(double watts) {
+    const std::vector<std::pair<double, std::string>> units = {
+        {1e6, "MW"}, {1e3, "kW"}, {1.0, "W"}, {1e-3, "mW"}, {1e-6, "uW"},
+        {1e-9, "nW"}, {1e-12, "pW"}};
+    for (const auto& [size, name] : units) {
+        if (watts >= size) return shortNumber(watts / size) + " " + name;
+    }
+    return shortNumber(watts) + " W";
+}

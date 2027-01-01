@@ -1,4 +1,4 @@
-"""Plot the activities written by the decay program.
+"""Plot the activities and radiated power written by the decay program.
 
     python3 plot_decay.py                   reads simulation.csv
     python3 plot_decay.py run.csv run.png   other files
@@ -46,23 +46,42 @@ names = [n for n in expected if max(expected[n]) > 0.01 * highest]
 
 # Solid lines are the exact averages. The random run is drawn faintly behind
 # them; it only stands out where few nuclei exist at the same time.
-fig, axis = plt.subplots(figsize=(9, 5))
+fig, (top, bottom) = plt.subplots(2, 1, figsize=(9, 8), sharex=True)
+
+
+def draw(axis, label, color, run, average):
+    axis.plot(times, run, color=color, alpha=0.25, linewidth=1)
+    axis.plot(times, average, color=color, label=label)
+
+
 for i, name in enumerate(names):
     color = plt.cm.tab20(i % 20) if len(names) > 10 else f"C{i}"
-    axis.plot(times, simulated[name], color=color, alpha=0.25, linewidth=1)
-    axis.plot(times, expected[name], color=color, label=name)
+    draw(top, name, color, simulated[name], expected[name])
+top.set_ylim(0, 1.2 * highest)
+top.set_ylabel("Activity (Bq)")
+top.set_title(f"Decay chain of {names[0]}")
+
+strongest = 0
+for kind, color in (("Alpha", "C3"), ("Beta", "C0"), ("Gamma", "C2")):
+    run = [float(row[f"{kind}_W"]) for row in rows]
+    average = [float(row[f"{kind}_W_expected"]) for row in rows]
+    if max(average) > 0:
+        draw(bottom, kind, color, run, average)
+        strongest = max(strongest, max(average))
+if strongest > 0:
+    bottom.set_ylim(0, 1.2 * strongest)
+    bottom.legend(fontsize="small")
+bottom.set_ylabel("Radiated power (W)")
+bottom.set_xlabel(f"Time ({unit})")
 
 # Evenly spaced times get an ordinary axis, others a logarithmic one.
 if len(times) > 2 and times[1] < 0.5 * times[-1] / (len(times) - 1):
-    axis.set_xscale("log")
-    axis.set_xlim(times[1], times[-1])
+    bottom.set_xscale("log")
+    bottom.set_xlim(times[1], times[-1])
 
-axis.set_xlabel(f"Time ({unit})")
-axis.set_ylabel("Activity (Bq)")
-axis.set_ylim(0, 1.2 * highest)
-axis.set_title(f"Decay chain of {names[0]}")
-axis.grid(True)
-axis.legend(fontsize="small")
+top.grid(True)
+bottom.grid(True)
+top.legend(fontsize="small")
 fig.tight_layout()
 fig.savefig(image, dpi=150)
 plt.show()

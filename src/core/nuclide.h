@@ -17,6 +17,15 @@ struct DecayMode {
     bool hasDaughter() const { return a > 0; }
 };
 
+// Average energy released per decay, in eV. Neutrinos are left out because
+// they escape, and fission fragments because the data does not have them.
+struct RadiationEnergy {
+    bool known = false;
+    double alpha = 0.0;     // alphas and other heavy particles
+    double beta = 0.0;      // all electrons and positrons
+    double gamma = 0.0;     // gamma and X-rays
+};
+
 struct Nuclide {
     int z = 0;
     int a = 0;
@@ -26,6 +35,7 @@ struct Nuclide {
     double halfLife = 0.0;      // seconds; 0 if stable or not measured
     std::string limit;          // "GT", "LT"... if halfLife is only a limit
     double atomicMass = 0.0;    // u
+    RadiationEnergy energy;
     std::vector<DecayMode> decays;
 
     std::string name() const;   // "U-238", "Tc-99m", "Hf-178m2"

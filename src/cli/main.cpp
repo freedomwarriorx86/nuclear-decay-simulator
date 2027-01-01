@@ -1,5 +1,6 @@
 // Command line front end. All the physics is in src/core.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -13,6 +14,7 @@
 
 #include "decay_chain.h"
 #include "nuclide.h"
+#include "radiation.h"
 #include "simulation.h"
 #include "units.h"
 
@@ -177,6 +179,40 @@ void printResult(const DecayChain& chain, const Sample& sample) {
     }
 }
 
+void printPower(const DecayChain& chain, const Sample& first,
+                const Sample& last) {
+
+    // The exact averages: a short-lived member can be missing from a single
+    // moment of the simulation and still give off a lot of energy.
+    const RadiatedPower start = radiatedPower(chain, first.expected);
+    const RadiatedPower end = radiatedPower(chain, last.expected);
+
+    std::cout << "\nAverage radiated power, without neutrinos:\n\n  "
+              << std::left << std::setw(10) << "" << std::right
+              << std::setw(14) << "at the start" << std::setw(14)
+              << "at the end" << '\n';
+
+    const auto row = [](const std::string& name, double before, double after) {
+        std::cout << "  " << std::left << std::setw(10) << name << std::right
+                  << std::setw(14) << formatPower(before)
+                  << std::setw(14) << formatPower(after) << '\n';
+    };
+    row("alpha", start.alpha, end.alpha);
+    row("beta", start.beta, end.beta);
+    row("gamma", start.gamma, end.gamma);
+    row("total", start.total(), end.total());
+
+    std::vector<std::string> notes = missingPower(chain, first.expected);
+    for (const std::string& note : missingPower(chain, last.expected)) {
+        if (std::find(notes.begin(), notes.end(), note) == notes.end()) {
+            notes.push_back(note);
+        }
+    }
+    for (const std::string& note : notes) {
+        std::cout << "  Too low: " << note << ".\n";
+    }
+}
+
 void exportCSV(const std::string& path, const DecayChain& chain,
                const std::vector<Sample>& samples) {
 
@@ -186,13 +222,19 @@ void exportCSV(const std::string& path, const DecayChain& chain,
         file << ',' << member.name << ',' << member.name << "_expected,"
              << member.name << "_Bq";
     }
-    file << '\n';
+    file << ",Alpha_W,Beta_W,Gamma_W,"
+            "Alpha_W_expected,Beta_W_expected,Gamma_W_expected\n";
 
     for (const Sample& sample : samples) {
         file << sample.time;
         for (std::size_t i = 0; i < chain.size(); i++) {
             file << ',' << sample.nuclei[i] << ',' << sample.expected[i] << ','
                  << chain.members()[i].decayConstant * sample.nuclei[i];
+        }
+        for (const auto* nuclei : {&sample.nuclei, &sample.expected}) {
+            const RadiatedPower power = radiatedPower(chain, *nuclei);
+            file << ',' << power.alpha << ',' << power.beta << ','
+                 << power.gamma;
         }
         file << '\n';
     }
@@ -235,6 +277,7 @@ void run(const Options& options) {
               << formatActivity(parent.decayConstant() * samples[0].nuclei[0])
               << "\nSeed: " << options.seed << '\n';
     printResult(chain, samples.back());
+    printPower(chain, samples.front(), samples.back());
 
     exportCSV(options.output, chain, samples);
     std::cout << "\nData written to " << options.output << '\n';
