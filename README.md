@@ -1,4 +1,4 @@
-# Nuclear Decay Simulator
+# OpenDecay
 
 ![Status: in progress](https://img.shields.io/badge/status-in_progress-2ea44f)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)
@@ -33,7 +33,7 @@ ctest --test-dir build    # optional: run the tests
 ## Use the window
 
 ```bash
-./build/decay-gui
+./build/opendecay
 ```
 
 Type a nuclide, choose an amount and a time, and press Simulate, or start from the **Examples** menu. Click a nuclide in the chain to follow it in the graphs, rest the mouse on it for details, and drag in a graph or press play to move through time. The bars in the chain compare the activities at that moment, and the rulers show the mass number (A) and the proton number (Z). Dashed arrows are rare branches. **File > Export data** saves everything as CSV.

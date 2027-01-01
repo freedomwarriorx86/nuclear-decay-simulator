@@ -15,7 +15,7 @@
 int main(int argc, char* argv[]) {
 
     QApplication application(argc, argv);
-    QApplication::setApplicationName("Nuclear Decay Simulator");
+    QApplication::setApplicationName("OpenDecay");
 
     usePlainLook();
 
@@ -35,7 +35,7 @@ int main(int argc, char* argv[]) {
         window.show();
         return QApplication::exec();
     } catch (const std::exception& error) {
-        QMessageBox::critical(nullptr, "Nuclear Decay Simulator",
+        QMessageBox::critical(nullptr, "OpenDecay",
                               QString::fromStdString(error.what()));
         return 1;
     }

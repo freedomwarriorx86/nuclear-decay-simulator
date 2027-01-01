@@ -103,7 +103,7 @@ std::string quantity(const QLineEdit* number, const QComboBox* unit) {
 MainWindow::MainWindow(NuclideTable table, QWidget* parent)
     : QMainWindow(parent), table_(std::move(table)) {
 
-    setWindowTitle(tr("Nuclear Decay Simulator"));
+    setWindowTitle(tr("OpenDecay"));
 
     auto* split = new QSplitter(Qt::Horizontal);
     split->addWidget(createForm());
@@ -692,7 +692,7 @@ void MainWindow::exportPicture() {
 void MainWindow::showAbout() {
     QMessageBox::about(
         this, tr("About"),
-        tr("<h3>Nuclear Decay Simulator</h3>"
+        tr("<h3>OpenDecay</h3>"
            "<p>An early version, still in progress. MIT license.</p>"
            "<p>Ground states: IAEA LiveChart of Nuclides (ENSDF).<br>"
            "Excited states and energies: ENDF/B-VIII.1, NNDC.</p>"
