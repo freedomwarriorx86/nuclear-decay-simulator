@@ -38,7 +38,7 @@ ctest --test-dir build    # optional: run the tests
 ./build/decay-gui
 ```
 
-Type a nuclide, choose an amount and a time, and press Simulate, or start from the **Examples** menu. Click a nuclide in the chain to follow it in the graphs, rest the mouse on it for details, and drag in a graph or press play to move through time. The bars in the chain compare the activities at that moment. **File > Export data** saves everything as CSV.
+Type a nuclide, choose an amount and a time, and press Simulate, or start from the **Examples** menu. Click a nuclide in the chain to follow it in the graphs, rest the mouse on it for details, and drag in a graph or press play to move through time. The bars in the chain compare the activities at that moment, and the rulers show the mass number (A) and the proton number (Z). Dashed arrows are rare branches. **File > Export data** saves everything as CSV.
 
 ## Use the command line
 

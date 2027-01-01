@@ -100,7 +100,8 @@ void PlotView::updateRange() {
 }
 
 QRectF PlotView::plotArea() const {
-    return QRectF(rect()).adjusted(78, 12, -LEGEND_WIDTH - 12, -44);
+    return QRectF(rect().adjusted(78, 12, -static_cast<int>(LEGEND_WIDTH) - 12,
+                                  -44));
 }
 
 double PlotView::xOf(double time) const {
@@ -131,8 +132,8 @@ void PlotView::drawAxes(QPainter& painter) const {
 
     const QRectF area = plotArea();
     const QColor text = palette().color(QPalette::WindowText);
-    const QPen grid(faded(text, 0.13), 1);
-    const QPen label(faded(text, 0.8));
+    const QPen grid(QColor(0xc0, 0xc0, 0xc0), 1, Qt::DotLine);
+    const QPen label(text);
     const double line = painter.fontMetrics().height();
 
     const auto horizontal = [&](double value) {
@@ -185,9 +186,9 @@ void PlotView::drawAxes(QPainter& painter) const {
                      Qt::AlignCenter,
                      tr("Time (%1)").arg(toText(unit.name)));
 
-    painter.setPen(QPen(faded(text, 0.45), 1));
-    painter.drawLine(area.bottomLeft(), area.bottomRight());
-    painter.drawLine(area.topLeft(), area.bottomLeft());
+    painter.setPen(text);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(area);
 }
 
 void PlotView::drawLine(QPainter& painter,
@@ -213,7 +214,7 @@ void PlotView::drawLegend(QPainter& painter) const {
     double y = area.top();
 
     const auto index = static_cast<std::size_t>(cursor_);
-    painter.setPen(faded(text, 0.7));
+    painter.setPen(text);
     painter.drawText(QRectF(left, y, right - left, line), Qt::AlignVCenter,
                      tr("at %1").arg(toText(
                          times_[index] > 0.0 ? formatTime(times_[index])
@@ -229,7 +230,7 @@ void PlotView::drawLegend(QPainter& painter) const {
     for (std::size_t k = 0; k < order.size(); k++) {
 
         if (y + 2 * line > height() && k + 1 < order.size()) {
-            painter.setPen(faded(text, 0.7));
+            painter.setPen(text);
             painter.drawText(QRectF(left, y, right - left, line),
                              Qt::AlignVCenter,
                              tr("and %1 more").arg(order.size() - k));
@@ -239,7 +240,7 @@ void PlotView::drawLegend(QPainter& painter) const {
         const PlotSeries& series = series_[order[k]];
         const bool dimmed =
             !highlighted_.isEmpty() && series.name != highlighted_;
-        painter.setPen(QPen(faded(series.color, dimmed ? 0.35 : 1.0), 3));
+        painter.setPen(QPen(faded(series.color, dimmed ? 0.35 : 1.0), 1));
         painter.drawLine(QPointF(left, y + line / 2),
                          QPointF(left + 14, y + line / 2));
         painter.setPen(faded(text, dimmed ? 0.45 : 1.0));
@@ -255,11 +256,12 @@ void PlotView::drawLegend(QPainter& painter) const {
 void PlotView::paintEvent(QPaintEvent*) {
 
     QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillRect(rect(), Qt::white);
 
     if (times_.size() < 2) return;
 
     drawAxes(painter);
+    painter.setRenderHint(QPainter::Antialiasing);
 
     const QRectF area = plotArea();
     painter.save();
@@ -272,20 +274,20 @@ void PlotView::paintEvent(QPaintEvent*) {
     if (runVisible_) {
         for (std::size_t i : visible_) {
             if (isDimmed(series_[i])) continue;
-            painter.setPen(QPen(faded(series_[i].color, 0.3), 1));
+            painter.setPen(QPen(faded(series_[i].color, 0.25), 1));
             drawLine(painter, series_[i].run);
         }
     }
     for (std::size_t i : visible_) {
         const bool dimmed = isDimmed(series_[i]);
         painter.setPen(QPen(faded(series_[i].color, dimmed ? 0.25 : 1.0),
-                            dimmed || highlighted_.isEmpty() ? 2.0 : 3.0));
+                            dimmed || highlighted_.isEmpty() ? 1.0 : 2.0));
         drawLine(painter, series_[i].average);
     }
 
     const double x = xOf(times_[static_cast<std::size_t>(cursor_)]);
-    painter.setPen(QPen(faded(palette().color(QPalette::WindowText), 0.6), 1,
-                        Qt::DashLine));
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    painter.setPen(QPen(Qt::black, 1, Qt::DashLine));
     painter.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()));
     painter.restore();
 

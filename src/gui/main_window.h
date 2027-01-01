@@ -15,12 +15,12 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QSlider;
 class QSpinBox;
 class QTableWidget;
 class QTabWidget;
 class QTimer;
-class QToolButton;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -36,7 +36,7 @@ public:
 
     bool hasResult() const { return !samples_.empty(); }
     const std::vector<Sample>& samples() const { return samples_; }
-    QString message() const;    // the error shown, if any
+    QString message() const;    // the error or warning shown, if any
 
     void showMoment(int index);
     void select(const QString& name);
@@ -51,6 +51,7 @@ private:
     void simulateSample();
     void showResult(bool logarithmic);
     void clearResult(const QString& message);
+    void setWarning(const QString& text);
     void fillTable();
     void togglePlaying();
     void exportData();
@@ -70,7 +71,6 @@ private:
     QComboBox* timeUnit_ = nullptr;
     QCheckBox* logTime_ = nullptr;
     QSpinBox* seed_ = nullptr;
-    QLabel* message_ = nullptr;
 
     QWidget* results_ = nullptr;
     ChainView* chainView_ = nullptr;
@@ -79,12 +79,12 @@ private:
     PlotView* powerPlot_ = nullptr;
     PlotView* nucleiPlot_ = nullptr;
     QTableWidget* members_ = nullptr;
-    QToolButton* play_ = nullptr;
+    QPushButton* play_ = nullptr;
     QSlider* moment_ = nullptr;
     QLabel* momentText_ = nullptr;
-    QLabel* summary_ = nullptr;
     QTimer* playing_ = nullptr;
     QAction* exportData_ = nullptr;
     QAction* exportPicture_ = nullptr;
     QString selected_;
+    QString warning_;
 };

@@ -1,5 +1,9 @@
 #include "text.h"
 
+#include <QApplication>
+#include <QFont>
+#include <QPalette>
+
 #include <algorithm>
 #include <cmath>
 
@@ -51,13 +55,13 @@ QString formatCount(double count) {
     return text;
 }
 
-QColor alphaColor() { return QColor(0xd6, 0x4b, 0x3f); }
-QColor betaColor() { return QColor(0x3b, 0x82, 0xd0); }
-QColor gammaColor() { return QColor(0x3a, 0x9d, 0x5d); }
+QColor alphaColor() { return QColor(0xd0, 0x00, 0x00); }
+QColor betaColor() { return QColor(0x00, 0x00, 0xd0); }
+QColor gammaColor() { return QColor(0x00, 0x80, 0x00); }
 
 QColor decayColor(const ChainMember& member) {
 
-    if (member.links.empty()) return QColor(0x80, 0x86, 0x8b);
+    if (member.links.empty()) return QColor(0x00, 0x00, 0x00);
 
     const auto main = std::max_element(
         member.links.begin(), member.links.end(),
@@ -70,20 +74,45 @@ QColor decayColor(const ChainMember& member) {
         main->mode.rfind("2B", 0) == 0 || main->mode.rfind("2EC", 0) == 0) {
         return betaColor();
     }
-    return QColor(0xa0, 0x6c, 0xc4);    // fission, protons and neutrons
+    return QColor(0x90, 0x00, 0x90);    // fission, protons and neutrons
 }
 
 QColor seriesColor(int index) {
 
     static const QColor colors[] = {
-        QColor(0x3b, 0x82, 0xd0), QColor(0xe0, 0x82, 0x2f),
-        QColor(0x3a, 0x9d, 0x5d), QColor(0xd6, 0x4b, 0x3f),
-        QColor(0x8f, 0x6b, 0xc9), QColor(0xa0, 0x6e, 0x5a),
-        QColor(0xd8, 0x6f, 0xb5), QColor(0x7e, 0x8a, 0x94),
-        QColor(0xb5, 0xa6, 0x2b), QColor(0x2a, 0xa9, 0xb8),
-        QColor(0x1f, 0x4e, 0x8c), QColor(0xf0, 0xb3, 0x5a),
-        QColor(0x7c, 0xc4, 0x8f), QColor(0xe8, 0x9a, 0x93),
-        QColor(0x5b, 0x3b, 0x94), QColor(0x8f, 0xc1, 0xee),
+        QColor(0x00, 0x00, 0xd0), QColor(0xd0, 0x00, 0x00),
+        QColor(0x00, 0x80, 0x00), QColor(0xe0, 0x80, 0x00),
+        QColor(0x90, 0x00, 0x90), QColor(0x00, 0x90, 0x90),
+        QColor(0x80, 0x50, 0x20), QColor(0x00, 0x00, 0x00),
+        QColor(0xff, 0x40, 0xc0), QColor(0x80, 0x80, 0x00),
+        QColor(0x40, 0x90, 0xff), QColor(0x80, 0x80, 0x80),
+        QColor(0x00, 0xb0, 0x40), QColor(0xff, 0x70, 0x60),
+        QColor(0x50, 0x20, 0xa0), QColor(0xb0, 0x90, 0x00),
     };
     return colors[index % 16];
+}
+
+void usePlainLook() {
+
+    QApplication::setStyle("Windows");
+
+    const QColor face(0xec, 0xe9, 0xe4);
+    QPalette palette(face, face);
+    palette.setColor(QPalette::Base, Qt::white);
+    palette.setColor(QPalette::AlternateBase, QColor(0xf5, 0xf5, 0xf5));
+    for (const auto role : {QPalette::WindowText, QPalette::Text,
+                            QPalette::ButtonText, QPalette::ToolTipText}) {
+        palette.setColor(role, Qt::black);
+        palette.setColor(QPalette::Disabled, role, QColor(0x80, 0x80, 0x80));
+    }
+    palette.setColor(QPalette::ToolTipBase, QColor(0xff, 0xff, 0xe1));
+    palette.setColor(QPalette::PlaceholderText, QColor(0x90, 0x90, 0x90));
+    palette.setColor(QPalette::Highlight, QColor(0x00, 0x00, 0x80));
+    palette.setColor(QPalette::HighlightedText, Qt::white);
+    QApplication::setPalette(palette);
+
+    QFont font("Arial");
+    font.setStyleHint(QFont::SansSerif);
+    font.setPointSize(9);
+    QApplication::setFont(font);
 }

@@ -10,11 +10,14 @@
 #include <stdexcept>
 
 #include "main_window.h"
+#include "text.h"
 
 int main(int argc, char* argv[]) {
 
     QApplication application(argc, argv);
     QApplication::setApplicationName("Nuclear Decay Simulator");
+
+    usePlainLook();
 
     // Qt switches to the language of the system. In Turkish, among others,
     // that makes the core expect "0,5" instead of "0.5" in the nuclide data.

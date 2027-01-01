@@ -14,10 +14,14 @@ QString toText(const std::string& text);
 QString powerOfTen(int exponent);       // "10²¹"
 QString formatCount(double count);      // "2.53 × 10²¹", "12 345"
 
-// One color for each main type of decay, and a neutral one for stable.
+// One color for each main type of decay, and black for stable.
 QColor decayColor(const ChainMember& member);
 QColor alphaColor();
 QColor betaColor();
 QColor gammaColor();
 
 QColor seriesColor(int index);
+
+// Plain gray controls and black on white drawings, whatever the theme of the
+// desktop is. Call it once, after creating the QApplication.
+void usePlainLook();

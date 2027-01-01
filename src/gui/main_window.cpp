@@ -21,11 +21,10 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
-#include <QStyle>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -114,6 +113,9 @@ MainWindow::MainWindow(NuclideTable table, QWidget* parent)
     split->setChildrenCollapsible(false);
     setCentralWidget(split);
     createMenus();
+    statusBar()->addWidget(new QLabel(
+        tr("Click a nuclide to select it     Rest the mouse on it for details"
+           "     Drag in a graph to move through time")));
     resize(1240, 860);
     setMinimumSize(940, 560);
 
@@ -131,7 +133,6 @@ QWidget* MainWindow::createForm() {
 
     nuclide_ = new QLineEdit;
     nuclide_->setPlaceholderText(tr("for example Rn-222"));
-    nuclide_->setClearButtonEnabled(true);
     QStringList names;
     for (const auto& [key, nuclide] : table_.nuclides()) {
         names << toText(nuclide.name());
@@ -171,10 +172,6 @@ QWidget* MainWindow::createForm() {
     run->setDefault(true);
     run->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return));
 
-    message_ = new QLabel;
-    message_->setWordWrap(true);
-    message_->setObjectName("message");
-
     const auto pair = [](QWidget* first, QWidget* second) {
         auto* row = new QHBoxLayout;
         row->addWidget(first, 1);
@@ -200,7 +197,6 @@ QWidget* MainWindow::createForm() {
     column->addWidget(sample);
     column->addWidget(simulation);
     column->addWidget(run);
-    column->addWidget(message_);
     column->addStretch();
 
     connect(nuclide_, &QLineEdit::textEdited, this,
@@ -281,15 +277,13 @@ QWidget* MainWindow::createResults() {
     optionRow->addWidget(randomRun);
     tabs_->setCornerWidget(options);
 
-    play_ = new QToolButton;
-    play_->setAutoRaise(true);
+    play_ = new QPushButton(tr("Play"));
     play_->setToolTip(tr("Play (Ctrl+Space)"));
     play_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Space));
     moment_ = new QSlider(Qt::Horizontal);
     momentText_ = new QLabel;
     momentText_->setMinimumWidth(
         fontMetrics().horizontalAdvance(QStringLiteral("0000.000 min")));
-    summary_ = new QLabel;
 
     auto* timeBar = new QHBoxLayout;
     timeBar->addWidget(play_);
@@ -307,7 +301,7 @@ QWidget* MainWindow::createResults() {
     auto* column = new QVBoxLayout(results_);
     column->addWidget(split, 1);
     column->addLayout(timeBar);
-    column->addWidget(summary_);
+    column->setContentsMargins(0, 4, 6, 2);
 
     connect(rare, &QCheckBox::toggled, chainView_, &ChainView::setRareVisible);
     for (PlotView* plot : {activityPlot_, powerPlot_, nucleiPlot_}) {
@@ -322,7 +316,7 @@ QWidget* MainWindow::createResults() {
         select(members_->item(row, 0)->text());
     });
     connect(moment_, &QSlider::valueChanged, this, &MainWindow::showMoment);
-    connect(play_, &QToolButton::clicked, this, &MainWindow::togglePlaying);
+    connect(play_, &QPushButton::clicked, this, &MainWindow::togglePlaying);
 
     return results_;
 }
@@ -367,7 +361,12 @@ void MainWindow::setSample(const QString& nuclide, const QString& amount,
 }
 
 QString MainWindow::message() const {
-    return message_->text();
+    return warning_;
+}
+
+void MainWindow::setWarning(const QString& text) {
+    warning_ = text;
+    chainView_->setWarning(text);
 }
 
 // Runs on every key press, so an unfinished name is not an error yet.
@@ -452,12 +451,12 @@ void MainWindow::clearResult(const QString& message) {
     }
     members_->setRowCount(0);
     momentText_->clear();
-    summary_->clear();
-    message_->setText(message);
+    chainView_->setSampleText({});
+    chainView_->setMomentText({});
+    setWarning(message);
     results_->setEnabled(false);
     exportData_->setEnabled(false);
     exportPicture_->setEnabled(false);
-    play_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
 }
 
 void MainWindow::showResult(bool logarithmic) {
@@ -489,6 +488,11 @@ void MainWindow::showResult(bool logarithmic) {
     int color = 0;
     for (std::size_t i = 0; i < nuclei.size(); i++) {
         if (reach[i] >= 0.01) nuclei[i].color = seriesColor(color++);
+    }
+    for (std::size_t i = 0; i < nuclei.size(); i++) {
+        if (chain_->members()[i].nuclide == nullptr) {
+            nuclei[i].color = QColor(0xa0, 0xa0, 0xa0);
+        }
     }
     for (PlotSeries& series : nuclei) {
         if (!series.color.isValid()) series.color = seriesColor(color++);
@@ -533,7 +537,15 @@ void MainWindow::showResult(bool logarithmic) {
     for (const std::string& reason : reasons) {
         notes << tr("The radiated power is too low: %1.").arg(toText(reason));
     }
-    message_->setText(notes.join('\n'));
+    setWarning(notes.join('\n'));
+
+    const Nuclide& parent = *chain_->members()[0].nuclide;
+    chainView_->setSampleText(
+        {toText(parent.name()),
+         tr("Half-life %1").arg(toText(describeHalfLife(&parent))),
+         tr("Amount %1 %2").arg(amount_->text().trimmed(),
+                               amountUnit_->currentText()),
+         tr("Time %1").arg(toText(formatTime(samples_.back().time)))});
 
     results_->setEnabled(true);
     exportData_->setEnabled(true);
@@ -569,15 +581,17 @@ void MainWindow::showMoment(int index) {
 
     momentText_->setText(sample.time > 0.0 ? toText(formatTime(sample.time))
                                            : tr("start"));
-    summary_->setText(
-        tr("Total activity: %1     Radiated power: %2     %3 left: %4%")
-            .arg(toText(formatActivity(total)),
-                 toText(formatPower(
-                     radiatedPower(*chain_, sample.expected).total())),
-                 toText(chain_->members()[0].name),
-                 QString::number(100.0 * sample.expected[0] /
-                                     samples_.front().expected[0],
-                                 'g', 4)));
+    chainView_->setMomentText(
+        {tr("At %1").arg(momentText_->text()),
+         tr("Total activity: %1").arg(toText(formatActivity(total))),
+         tr("Radiated power: %1")
+             .arg(toText(formatPower(
+                 radiatedPower(*chain_, sample.expected).total()))),
+         tr("%1 left: %2%")
+             .arg(toText(chain_->members()[0].name),
+                  QString::number(100.0 * sample.expected[0] /
+                                      samples_.front().expected[0],
+                                  'g', 4))});
     fillTable();
 }
 
@@ -640,8 +654,7 @@ void MainWindow::togglePlaying() {
         if (moment_->value() == moment_->maximum()) moment_->setValue(0);
         playing_->start();
     }
-    play_->setIcon(style()->standardIcon(
-        playing_->isActive() ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+    play_->setText(playing_->isActive() ? tr("Pause") : tr("Play"));
 }
 
 void MainWindow::exportData() {
@@ -654,7 +667,7 @@ void MainWindow::exportData() {
 
     try {
         exportCSV(path.toStdString(), *chain_, samples_);
-        message_->setText(tr("Saved %1").arg(path));
+        statusBar()->showMessage(tr("Saved %1").arg(path), 5000);
     } catch (const std::exception& error) {
         QMessageBox::warning(this, tr("Export data"), toText(error.what()));
     }
@@ -669,7 +682,7 @@ void MainWindow::exportPicture() {
     if (path.isEmpty()) return;
 
     if (results_->grab().save(path, "PNG")) {
-        message_->setText(tr("Saved %1").arg(path));
+        statusBar()->showMessage(tr("Saved %1").arg(path), 5000);
     } else {
         QMessageBox::warning(this, tr("Save picture"),
                              tr("Could not write %1").arg(path));
