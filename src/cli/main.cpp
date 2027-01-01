@@ -22,6 +22,7 @@ const char* const USAGE =
     "Usage: decay NUCLIDE [options]\n"
     "\n"
     "  decay C-14\n"
+    "  decay Tc-99m\n"
     "  decay Rn-222 --amount 1MBq --time 5h\n"
     "  decay U-238 --amount 1g --time 10Gy --log\n"
     "\n"
@@ -140,7 +141,7 @@ std::string halfLifeText(const ChainMember& member) {
 void printChain(const DecayChain& chain) {
 
     for (const ChainMember& member : chain.members()) {
-        std::cout << "  " << std::left << std::setw(8) << member.name
+        std::cout << "  " << std::left << std::setw(10) << member.name
                   << std::setw(24) << halfLifeText(member);
         for (std::size_t i = 0; i < member.links.size(); i++) {
             const ChainLink& link = member.links[i];
@@ -158,13 +159,13 @@ void printChain(const DecayChain& chain) {
 void printResult(const DecayChain& chain, const Sample& sample) {
 
     std::cout << "\nAfter " << formatTime(sample.time) << ":\n\n  "
-              << std::left << std::setw(8) << "" << std::right
+              << std::left << std::setw(10) << "" << std::right
               << std::setw(14) << "simulated" << std::setw(14) << "expected"
               << std::setw(14) << "activity" << '\n';
 
     for (std::size_t i = 0; i < chain.size(); i++) {
         const ChainMember& member = chain.members()[i];
-        std::cout << "  " << std::left << std::setw(8) << member.name
+        std::cout << "  " << std::left << std::setw(10) << member.name
                   << std::right << std::setprecision(6)
                   << std::setw(14) << sample.nuclei[i]
                   << std::setw(14) << sample.expected[i] << std::setw(14)

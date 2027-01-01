@@ -15,6 +15,10 @@ This is an early version and still being developed. The long-term goal is a real
 
 *1 MBq of pure radon-222. Its short-lived daughters build up until they all decay at the same rate. Solid lines are exact averages, faint lines are one simulated run.*
 
+![Activities of molybdenum-99 and technetium-99m over four days](technetium.png)
+
+*Molybdenum-99 making technetium-99m, the most used isotope in medical imaging. Its activity peaks after about 23 hours.*
+
 ## Build
 
 You need a C++17 compiler and CMake 3.20 or newer.
@@ -31,6 +35,7 @@ ctest --test-dir build    # optional: run the tests
 ./build/decay C-14                                       # a million nuclei, five half-lives
 ./build/decay Rn-222 --amount 1MBq --time 5h
 ./build/decay U-238 --amount 1g --time 10Gy --log
+./build/decay Tc-99m --amount 500MBq --time 1d          # m: an excited (metastable) state
 ./build/decay Th-232 --chain                             # only show the chain
 ./build/decay --help
 ```
@@ -45,7 +50,7 @@ python3 plot_decay.py
 
 ## How it works
 
-- **Data.** Half-lives, masses and decay modes of 3,383 nuclides are in `data/nuclides.csv`. They come from the [IAEA LiveChart of Nuclides](https://nds.iaea.org/livechart/), which is based on ENSDF. `tools/update_nuclides.py` rebuilds the file.
+- **Data.** Half-lives, masses and decay modes of 3,448 nuclides and 738 excited states are in `data/nuclides.csv`. Ground states come from the [IAEA LiveChart of Nuclides](https://nds.iaea.org/livechart/), which is based on ENSDF. Excited states, and how often each decay ends in one, come from the [ENDF/B-VIII.1](https://www.nndc.bnl.gov/endf/) decay library, which also fills gaps in the IAEA table. `tools/update_nuclides.py` rebuilds the file.
 - **Chain.** Starting from the chosen nuclide, the program follows every decay mode to its daughters until it reaches stable nuclides.
 - **Odds.** For each time step it calculates the exact probability that a nucleus of one kind ends up as each other kind. Half-lives in one chain can range from billions of years to microseconds, and the size of the time step doesn't affect the accuracy.
 - **Chance.** The nuclei are then shared out at random with those probabilities, a whole population at a time, so a gram (about 10²¹ nuclei) is as quick as a thousand nuclei.
@@ -54,7 +59,7 @@ The simulation is a library without any interface code (`src/core`). The command
 
 ## Limitations
 
-- **Ground states only.** Excited (metastable) states such as Tc-99m, Ba-137m and Pa-234m are not simulated. Their parents are treated as decaying straight to the ground state. This makes some members wrong: in the U-238 chain, for example, most decays really go through Pa-234m, so the activity shown for Pa-234 is far too high.
+- Only excited states that ENDF/B lists as metastable are simulated. Shorter-lived ones are treated as decaying at once.
 - Fission products are counted as "other" and not followed. Emitted particles are not counted.
 - Very rare cluster decays are left out.
 - There is no radiation dose or shielding, so don't use it for safety decisions.
@@ -73,7 +78,6 @@ The project began with two smaller programs that use made-up isotopes. They are 
 
 ## Ideas for next
 
-- Metastable states
 - Mixtures of several isotopes
 - Emitted radiation and its energy
 - A graphical interface

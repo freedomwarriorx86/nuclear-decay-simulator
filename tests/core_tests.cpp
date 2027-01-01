@@ -58,8 +58,13 @@ void testParsing(const NuclideTable& table) {
     check(table.parse("238U").name() == "U-238", "reads 238U");
     check(table.parse("258Md").name() == "Md-258", "reads 258Md");
     check(table.parse("Mo-99").name() == "Mo-99", "reads Mo-99");
-    checkThrows([&] { table.parse("Tc-99m"); }, "rejects Tc-99m");
-    checkThrows([&] { table.parse("99mTc"); }, "rejects 99mTc");
+    check(table.parse("99Mo").name() == "Mo-99", "reads 99Mo");
+    check(table.parse("Tc-99m").name() == "Tc-99m", "reads Tc-99m");
+    check(table.parse("99mTc").name() == "Tc-99m", "reads 99mTc");
+    check(table.parse("99mo").state == 0, "99mo is molybdenum, not oxygen");
+    check(table.parse("hf178m2").name() == "Hf-178m2", "reads hf178m2");
+    checkThrows([&] { table.parse("C-14m"); },
+                "rejects an unknown excited state");
     checkThrows([&] { table.parse("Xx-10"); }, "rejects an unknown element");
     checkThrows([&] { table.parse("U"); }, "rejects a missing mass number");
     checkThrows([&] { table.parse("U-999"); }, "rejects an unknown isotope");
@@ -96,27 +101,63 @@ void testKnownValues(const NuclideTable& table) {
 void testData(const NuclideTable& table) {
 
     // Building the chain of every nuclide also proves there are no loops.
-    int chains = 0;
+    std::size_t chains = 0;
     bool balanced = true;
-    for (int z = 1; z <= 118; z++) {
-        for (int a = 1; a <= 300; a++) {
-            const Nuclide* nuclide = table.find(z, a);
-            if (nuclide == nullptr) continue;
-            const DecayChain chain(table, *nuclide);
-            chains++;
-            for (const ChainMember& member : chain.members()) {
-                double total = 0.0;
-                for (const ChainLink& link : member.links) {
-                    total += link.fraction;
-                }
-                if (!member.links.empty() && std::abs(total - 1.0) > 1e-6) {
-                    balanced = false;
-                }
+    for (const auto& [key, nuclide] : table.nuclides()) {
+        const DecayChain chain(table, nuclide);
+        chains++;
+        for (const ChainMember& member : chain.members()) {
+            double total = 0.0;
+            for (const ChainLink& link : member.links) total += link.fraction;
+            if (!member.links.empty() && std::abs(total - 1.0) > 1e-6) {
+                balanced = false;
             }
         }
     }
-    check(chains == static_cast<int>(table.size()), "every chain can be built");
+    check(chains == table.nuclides().size(), "every chain can be built");
     check(balanced, "branching fractions add up to 1");
+}
+
+// Activity of each member per becquerel of the parent at the start.
+std::vector<double> activities(const DecayChain& chain, double seconds) {
+    std::vector<double> result = chain.transition(seconds)[0];
+    for (std::size_t i = 0; i < chain.size(); i++) {
+        result[i] *= chain.members()[i].decayConstant /
+                     chain.members()[0].decayConstant;
+    }
+    return result;
+}
+
+void testExcitedStates(const NuclideTable& table) {
+
+    // The 662 keV gamma rays of a caesium source come from Ba-137m.
+    const DecayChain caesium(table, table.parse("Cs-137"));
+    const std::vector<double> afterHour = activities(caesium, 3600.0);
+    checkClose(afterHour[indexOf(caesium, "Ba-137m")] / afterHour[0], 0.947,
+               0.002, "Ba-137m has 94.7% of the activity of Cs-137");
+
+    // Hospitals collect Tc-99m from Mo-99 about once a day, near its peak.
+    const DecayChain molybdenum(table, table.parse("Mo-99"));
+    const std::size_t technetium = indexOf(molybdenum, "Tc-99m");
+    double peakHour = 0.0;
+    double peak = 0.0;
+    for (double hour = 0.1; hour < 48.0; hour += 0.1) {
+        const double now = activities(molybdenum, hour * 3600.0)[technetium];
+        if (now > peak) {
+            peak = now;
+            peakHour = hour;
+        }
+    }
+    checkClose(peakHour, 22.8, 0.01, "Tc-99m peaks after 22.8 hours");
+
+    const DecayChain uranium(table, table.parse("U-238"));
+    const std::vector<double> old = activities(uranium, parseTime("10My"));
+    checkClose(old[indexOf(uranium, "Pa-234m")] / old[0], 1.0, 1e-3,
+               "Pa-234m reaches equilibrium with U-238");
+    checkClose(old[indexOf(uranium, "Pa-234")] / old[0], 0.0016, 1e-2,
+               "Pa-234 has 0.16% of the activity of U-238");
+
+    check(table.parse("Ta-180m").stable, "Ta-180m is stable");
 }
 
 void testTransition(const NuclideTable& table) {
@@ -251,6 +292,7 @@ int main() {
         testParsing(table);
         testKnownValues(table);
         testData(table);
+        testExcitedStates(table);
         testTransition(table);
         testBinomial();
         testSimulation(table);

@@ -4,74 +4,71 @@
 #include <cmath>
 #include <map>
 #include <stdexcept>
-#include <utility>
 
 namespace {
 
-using Key = std::pair<int, int>;
+// The daughter of a decay, or nullptr if it is not tracked.
+const Nuclide* daughterOf(const NuclideTable& table, const DecayMode& mode) {
+    return mode.hasDaughter() ? table.find(mode.z, mode.a, mode.state)
+                              : nullptr;
+}
 
-const Key UNTRACKED{0, 0};
+enum class Visit { none, started, finished };
 
 // Depth first search. Adds a nuclide after everything it decays to, so the
-// reversed list has parents before daughters.
-void visit(const NuclideTable& table, Key key, std::map<Key, int>& state,
-           std::vector<Key>& finished) {
+// reversed list has parents before daughters. nullptr stands for all
+// untracked products.
+void visit(const NuclideTable& table, const Nuclide* nuclide,
+           std::map<const Nuclide*, Visit>& progress,
+           std::vector<const Nuclide*>& finished) {
 
-    int& mine = state[key];
-    if (mine == 2) return;
-    if (mine == 1) throw std::runtime_error("the decay data contains a loop");
-    mine = 1;
-
-    const Nuclide* nuclide =
-        key == UNTRACKED ? nullptr : table.find(key.first, key.second);
+    Visit& mine = progress[nuclide];
+    if (mine == Visit::finished) return;
+    if (mine == Visit::started) {
+        throw std::runtime_error("the decay data contains a loop");
+    }
+    mine = Visit::started;
 
     if (nuclide != nullptr && nuclide->decaysMeasurably()) {
-        if (nuclide->decays.empty()) visit(table, UNTRACKED, state, finished);
+        if (nuclide->decays.empty()) visit(table, nullptr, progress, finished);
         for (const DecayMode& mode : nuclide->decays) {
-            const bool known =
-                mode.hasDaughter() && table.find(mode.z, mode.a) != nullptr;
-            visit(table, known ? Key{mode.z, mode.a} : UNTRACKED,
-                  state, finished);
+            visit(table, daughterOf(table, mode), progress, finished);
         }
     }
 
-    state[key] = 2;
-    finished.push_back(key);
+    mine = Visit::finished;
+    finished.push_back(nuclide);
 }
 
 }  // namespace
 
 DecayChain::DecayChain(const NuclideTable& table, const Nuclide& parent) {
 
-    std::map<Key, int> state;
-    std::vector<Key> order;
-    visit(table, {parent.z, parent.a}, state, order);
+    std::map<const Nuclide*, Visit> progress;
+    std::vector<const Nuclide*> order;
+    visit(table, &parent, progress, order);
     std::reverse(order.begin(), order.end());
 
-    std::map<Key, std::size_t> index;
+    std::map<const Nuclide*, std::size_t> index;
     for (std::size_t i = 0; i < order.size(); i++) index[order[i]] = i;
 
-    for (const Key& key : order) {
+    for (const Nuclide* nuclide : order) {
 
-        if (key == UNTRACKED) {
+        if (nuclide == nullptr) {
             members_.push_back({"other", 0.0, nullptr, {}});
             continue;
         }
 
-        const Nuclide* nuclide = table.find(key.first, key.second);
         ChainMember member{nuclide->name(), nuclide->decayConstant(),
                            nuclide, {}};
 
         if (nuclide->decaysMeasurably()) {
             for (const DecayMode& mode : nuclide->decays) {
-                const auto found = index.find({mode.z, mode.a});
-                const bool known = mode.hasDaughter() && found != index.end();
-                member.links.push_back({known ? found->second
-                                              : index.at(UNTRACKED),
+                member.links.push_back({index.at(daughterOf(table, mode)),
                                         mode.name, mode.fraction});
             }
             if (member.links.empty()) {
-                member.links.push_back({index.at(UNTRACKED), "?", 1.0});
+                member.links.push_back({index.at(nullptr), "?", 1.0});
             }
         }
 

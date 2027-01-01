@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <regex>
 #include <sstream>
 #include <stdexcept>
 
@@ -29,7 +30,8 @@ std::string lowerCase(std::string text) {
     return text;
 }
 
-// "B->7:14=0.9" or, without a tracked daughter, "SF>=0.03"
+// "B->7:14=0.9", "B->43:99:1=0.9" for an excited daughter, or "SF>=0.03"
+// without a tracked daughter.
 DecayMode parseDecay(const std::string& text) {
 
     const std::size_t arrow = text.find('>');
@@ -47,6 +49,7 @@ DecayMode parseDecay(const std::string& text) {
         const std::vector<std::string> numbers = split(target, ':');
         mode.z = std::stoi(numbers.at(0));
         mode.a = std::stoi(numbers.at(1));
+        if (numbers.size() > 2) mode.state = std::stoi(numbers[2]);
     }
 
     return mode;
@@ -55,22 +58,23 @@ DecayMode parseDecay(const std::string& text) {
 Nuclide parseLine(const std::string& line) {
 
     const std::vector<std::string> fields = split(line, ',');
-    if (fields.size() != 7) {
-        throw std::invalid_argument("expected 7 columns");
+    if (fields.size() != 8) {
+        throw std::invalid_argument("expected 8 columns");
     }
 
     Nuclide nuclide;
     nuclide.z = std::stoi(fields[0]);
     nuclide.a = std::stoi(fields[1]);
-    nuclide.symbol = fields[2];
-    nuclide.stable = fields[3] == "stable";
-    if (!nuclide.stable && !fields[3].empty()) {
-        nuclide.halfLife = std::stod(fields[3]);
+    nuclide.state = std::stoi(fields[2]);
+    nuclide.symbol = fields[3];
+    nuclide.stable = fields[4] == "stable";
+    if (!nuclide.stable && !fields[4].empty()) {
+        nuclide.halfLife = std::stod(fields[4]);
     }
-    nuclide.limit = fields[4];
-    if (!fields[5].empty()) nuclide.atomicMass = std::stod(fields[5]);
-    if (!fields[6].empty()) {
-        for (const std::string& decay : split(fields[6], ';')) {
+    nuclide.limit = fields[5];
+    if (!fields[6].empty()) nuclide.atomicMass = std::stod(fields[6]);
+    if (!fields[7].empty()) {
+        for (const std::string& decay : split(fields[7], ';')) {
             nuclide.decays.push_back(parseDecay(decay));
         }
     }
@@ -79,6 +83,13 @@ Nuclide parseLine(const std::string& line) {
 }
 
 }  // namespace
+
+std::string Nuclide::name() const {
+    std::string text = symbol + "-" + std::to_string(a);
+    if (state > 0) text += "m";
+    if (state > 1) text += std::to_string(state);
+    return text;
+}
 
 double Nuclide::decayConstant() const {
     return decaysMeasurably() ? std::log(2.0) / halfLife : 0.0;
@@ -111,7 +122,7 @@ NuclideTable NuclideTable::fromStream(std::istream& input) {
         try {
             Nuclide nuclide = parseLine(line);
             table.elements_[lowerCase(nuclide.symbol)] = nuclide.z;
-            const std::pair<int, int> key{nuclide.z, nuclide.a};
+            const Key key{nuclide.z, nuclide.a, nuclide.state};
             table.nuclides_[key] = std::move(nuclide);
         } catch (const std::logic_error& error) {
             throw std::runtime_error("nuclide data, line " +
@@ -126,57 +137,50 @@ NuclideTable NuclideTable::fromStream(std::istream& input) {
     return table;
 }
 
-const Nuclide* NuclideTable::find(int z, int a) const {
-    const auto found = nuclides_.find({z, a});
+const Nuclide* NuclideTable::find(int z, int a, int state) const {
+    const auto found = nuclides_.find({z, a, state});
     return found == nuclides_.end() ? nullptr : &found->second;
 }
 
 const Nuclide& NuclideTable::parse(const std::string& text) const {
 
-    std::string letters;
-    std::string digits;
-    bool valid = true;
+    // Symbol first (Tc-99m) or number first (99mTc).
+    static const std::regex symbolFirst("([a-z]+)-?([0-9]{1,3})(m[1-9]?)?");
+    static const std::regex numberFirst("([0-9]{1,3})(m[1-9]?)?-?([a-z]+)");
 
-    // "99mTc" or "Tc-99m": the m marks an excited (metastable) state.
-    std::string plain = lowerCase(text);
-    bool metastable = false;
-    const std::size_t lastDigit = plain.find_last_of("0123456789");
-    if (lastDigit != std::string::npos && lastDigit + 1 < plain.size() &&
-        plain[lastDigit + 1] == 'm') {
-        const std::string rest = plain.substr(lastDigit + 2);
-        const bool leading =
-            std::isdigit(static_cast<unsigned char>(plain[0])) != 0;
-        // "238md" is not metastable, but "99mtc" is.
-        if (leading ? (elements_.count("m" + rest) == 0 &&
-                       elements_.count(rest) > 0)
-                    : rest.empty()) {
-            metastable = true;
+    const std::string plain = lowerCase(text);
+    std::smatch match;
+    std::string symbol;
+    std::string number;
+    std::string excited;
+
+    if (std::regex_match(plain, match, symbolFirst)) {
+        symbol = match[1];
+        number = match[2];
+        excited = match[3];
+    } else if (std::regex_match(plain, match, numberFirst)) {
+        number = match[1];
+        excited = match[2];
+        symbol = match[3];
+        // In "99Mo" the m belongs to the element, in "99mTc" it does not.
+        if (excited == "m" && elements_.count("m" + symbol) > 0) {
+            symbol = "m" + symbol;
+            excited.clear();
         }
-    }
-    if (metastable) {
+    } else {
         throw std::invalid_argument(
-            text + ": metastable states are not supported yet, "
-                   "only ground states");
+            "\"" + text + "\" is not a nuclide; write it like U-238 or Tc-99m");
     }
 
-    for (char c : plain) {
-        const unsigned char u = static_cast<unsigned char>(c);
-        if (std::isdigit(u)) digits += c;
-        else if (std::isalpha(u)) letters += c;
-        else if (c != '-') valid = false;
-    }
-
-    if (!valid || letters.empty() || digits.empty() || digits.size() > 3) {
-        throw std::invalid_argument("\"" + text +
-                                    "\" is not a nuclide; write it like U-238");
-    }
-
-    const auto element = elements_.find(letters);
+    const auto element = elements_.find(symbol);
     if (element == elements_.end()) {
         throw std::invalid_argument("unknown element in \"" + text + "\"");
     }
 
-    const Nuclide* nuclide = find(element->second, std::stoi(digits));
+    int state = 0;
+    if (!excited.empty()) state = excited.size() > 1 ? excited[1] - '0' : 1;
+
+    const Nuclide* nuclide = find(element->second, std::stoi(number), state);
     if (nuclide == nullptr) {
         throw std::invalid_argument("no data for " + text);
     }
