@@ -34,9 +34,12 @@ std::vector<std::string> fields(const std::string& text, std::size_t count) {
 }
 
 double parseRate(const std::string& text) {
-    std::size_t used = 0;
-    const double rate = std::stod(text, &used);
-    if (trimmed(text.substr(used)) != "per second" || !(rate > 0.0)) {
+    std::istringstream stream(text);
+    double rate = 0.0;
+    std::string per;
+    std::string second;
+    if (!(stream >> rate >> per >> second) || per != "per" ||
+        second != "second" || !(rate > 0.0)) {
         throw std::invalid_argument("a rate looks like \"1e9 per second\"");
     }
     return rate;
@@ -67,7 +70,13 @@ void readSetting(Scenario& scenario, const std::string& key,
         }
         scenario.logarithmic = value == "logarithmic";
     }
-    else if (key == "seed") scenario.seed = std::stoull(value);
+    else if (key == "seed") {
+        if (value.empty() || value.size() > 18 ||
+            value.find_first_not_of("0123456789") != std::string::npos) {
+            throw std::invalid_argument("a seed is a whole number");
+        }
+        scenario.seed = std::stoull(value);
+    }
     else if (key == "distance") scenario.distance = value;
     else if (key == "shield") {
         const auto parts = fields(value, 2);

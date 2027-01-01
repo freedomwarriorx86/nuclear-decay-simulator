@@ -46,7 +46,7 @@ struct Options {
     std::string amount = "1000000";
     std::string time;
     std::string output = "simulation.csv";
-    std::string data = NUCLIDE_DATA_FILE;
+    std::string data = DATA_FOLDER "/nuclides.csv";
     int steps = 200;
     bool logarithmic = false;
     bool chainOnly = false;

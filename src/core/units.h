@@ -29,3 +29,4 @@ std::string describeHalfLife(const Nuclide* nuclide);
 
 std::string formatActivity(double becquerel);   // "12.44 kBq"
 std::string formatPower(double watts);          // "567.6 mW"
+std::string formatDoseRate(double grayPerSecond);   // "77.1 uGy/h"

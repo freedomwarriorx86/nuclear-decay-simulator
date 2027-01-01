@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "decay_chain.h"
+#include "gamma.h"
 #include "nuclide.h"
 #include "radiation.h"
 #include "scenario.h"
@@ -277,6 +278,45 @@ void testBinomial() {
     }
 }
 
+void testGammas(const NuclideTable& table) {
+
+    const GammaTable gammas = GammaTable::fromFile(DATA_FOLDER "/gammas.csv");
+    const MaterialTable materials =
+        MaterialTable::fromFile(DATA_FOLDER "/attenuation.csv");
+
+    // Lead stops half of the 662 keV gamma rays in about 5.5 mm.
+    checkClose(std::log(2.0) / materials.at("lead", 661.7).total, 5.5e-3, 0.03,
+               "half-value layer of lead at 662 keV");
+    checkClose(std::log(2.0) / materials.at("water", 661.7).total, 0.081, 0.03,
+               "half-value layer of water at 662 keV");
+    check(materials.at("lead", 88.1).total >
+              3.0 * materials.at("lead", 87.9).total,
+          "lead has an absorption edge at 88 keV");
+
+    // Published air kerma rate constants, in uGy m2 / (MBq h).
+    const auto constant = [&](const char* name) {
+        return gammaDose(gammas.lines(&table.parse(name)), materials, {})
+                   .direct * 1e6 * 3600.0 * 1e6;
+    };
+    checkClose(constant("Co-60"), 0.306, 0.02, "dose constant of Co-60");
+    checkClose(0.94699 * constant("Ba-137m"), 0.0771, 0.06,
+               "dose constant of Cs-137");
+    checkClose(constant("F-18"), 0.135, 0.03, "dose constant of F-18");
+
+    const std::vector<GammaLine>& cobalt = gammas.lines(&table.parse("Co-60"));
+    const double open = gammaDose(cobalt, materials, {}).direct;
+    checkClose(gammaDose(cobalt, materials, {2.0, "", 0.0}).direct, open / 4,
+               1e-12, "twice as far gives a quarter of the dose");
+    const GammaDose behind = gammaDose(cobalt, materials, {1.0, "lead", 0.05});
+    check(behind.direct < 0.06 * open && behind.direct > 0.03 * open,
+          "5 cm of lead stops about 95% of Co-60");
+    check(behind.withScatter > behind.direct, "scattering adds dose");
+    check(gammaDose(gammas.lines(&table.parse("H-3")), materials, {}).direct ==
+              0.0, "tritium gives no gamma dose");
+    checkThrows([&] { gammaDose(cobalt, materials, {1.0, "cheese", 0.1}); },
+                "rejects an unknown material");
+}
+
 void testMixtures(const NuclideTable& table) {
 
     // Two parents that share a daughter must give the sum of both chains.
@@ -482,13 +522,14 @@ void testSimulation(const NuclideTable& table) {
 int main() {
 
     try {
-        const NuclideTable table = NuclideTable::fromFile(NUCLIDE_DATA_FILE);
+        const NuclideTable table = NuclideTable::fromFile(DATA_FOLDER "/nuclides.csv");
         testParsing(table);
         testKnownValues(table);
         testData(table);
         testExcitedStates(table);
         testRadiation(table);
         testTransition(table);
+        testGammas(table);
         testMixtures(table);
         testProduction(table);
         testFiles(table);

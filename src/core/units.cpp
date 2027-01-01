@@ -163,3 +163,13 @@ std::string formatPower(double watts) {
     }
     return shortNumber(watts) + " W";
 }
+
+std::string formatDoseRate(double grayPerSecond) {
+    const double perHour = grayPerSecond * 3600.0;
+    const std::vector<std::pair<double, std::string>> units = {
+        {1.0, "Gy/h"}, {1e-3, "mGy/h"}, {1e-6, "uGy/h"}, {1e-9, "nGy/h"}};
+    for (const auto& [size, name] : units) {
+        if (perHour >= size) return shortNumber(perHour / size) + " " + name;
+    }
+    return shortNumber(perHour / 1e-9) + " nGy/h";
+}

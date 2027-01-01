@@ -17,6 +17,7 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 add_library(opendecay_core STATIC
     src/core/decay_chain.cpp
     src/core/export.cpp
+    src/core/gamma.cpp
     src/core/nuclide.cpp
     src/core/radiation.cpp
     src/core/scenario.cpp
@@ -28,7 +29,7 @@ target_include_directories(opendecay_core PUBLIC src/core)
 add_executable(decay src/cli/main.cpp)
 target_link_libraries(decay PRIVATE opendecay_core)
 target_compile_definitions(decay PRIVATE
-    NUCLIDE_DATA_FILE="${PROJECT_SOURCE_DIR}/data/nuclides.csv")
+    DATA_FOLDER="${PROJECT_SOURCE_DIR}/data")
 
 # The graphical program. Skipped if Qt is not installed.
 find_package(Qt6 6.2 QUIET COMPONENTS Widgets)
@@ -63,14 +64,14 @@ enable_testing()
 add_executable(core_tests tests/core_tests.cpp)
 target_link_libraries(core_tests PRIVATE opendecay_core)
 target_compile_definitions(core_tests PRIVATE
-    NUCLIDE_DATA_FILE="${PROJECT_SOURCE_DIR}/data/nuclides.csv")
+    DATA_FOLDER="${PROJECT_SOURCE_DIR}/data")
 add_test(NAME core_tests COMMAND core_tests)
 
 if(Qt6_FOUND)
     add_executable(gui_tests tests/gui_tests.cpp)
     target_link_libraries(gui_tests PRIVATE opendecay_parts)
     target_compile_definitions(gui_tests PRIVATE
-        NUCLIDE_DATA_FILE="${PROJECT_SOURCE_DIR}/data/nuclides.csv")
+        DATA_FOLDER="${PROJECT_SOURCE_DIR}/data")
     add_test(NAME gui_tests COMMAND gui_tests)
     set_tests_properties(gui_tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

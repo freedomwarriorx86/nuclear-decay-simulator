@@ -33,7 +33,7 @@ int main(int argc, char* argv[]) {
     std::setlocale(LC_NUMERIC, "C");
     const QString folder = argc > 1 ? argv[1] : "";
 
-    MainWindow window(NuclideTable::fromFile(NUCLIDE_DATA_FILE));
+    MainWindow window(NuclideTable::fromFile(DATA_FOLDER "/nuclides.csv"));
     window.show();
 
     const auto picture = [&](const QString& name) {
