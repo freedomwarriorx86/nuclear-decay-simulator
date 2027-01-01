@@ -76,6 +76,18 @@ DecayChain::DecayChain(const NuclideTable& table, const Nuclide& parent) {
     }
 }
 
+std::vector<double> DecayChain::reachProbability() const {
+
+    std::vector<double> reach(members_.size(), 0.0);
+    reach[0] = 1.0;
+    for (std::size_t i = 0; i < members_.size(); i++) {
+        for (const ChainLink& link : members_[i].links) {
+            reach[link.target] += reach[i] * link.fraction;
+        }
+    }
+    return reach;
+}
+
 // This is the matrix exponential of the decay equations. Half-lives in one
 // chain can differ by a factor of 1e21 (U-238 and Po-214), which breaks the
 // textbook Bateman formula: it subtracts nearly equal numbers. Here every

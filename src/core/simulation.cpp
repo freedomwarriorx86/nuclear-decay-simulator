@@ -34,6 +34,19 @@ double drawBinomial(double count, double probability, std::mt19937_64& rng) {
     return std::clamp(drawn, 0.0, count);
 }
 
+std::vector<double> timeSteps(double duration, int steps, bool logarithmic) {
+
+    std::vector<double> times{0.0};
+    for (int i = 1; i <= steps; i++) {
+        const double part = static_cast<double>(i) / steps;
+        // The logarithmic scale covers nine powers of ten.
+        times.push_back(logarithmic
+                            ? duration * std::pow(10.0, 9.0 * (part - 1.0))
+                            : duration * part);
+    }
+    return times;
+}
+
 std::vector<Sample> simulate(const DecayChain& chain, double nuclei,
                              const std::vector<double>& times,
                              std::mt19937_64& rng) {
@@ -41,7 +54,7 @@ std::vector<Sample> simulate(const DecayChain& chain, double nuclei,
     const std::size_t n = chain.size();
     std::vector<double> now(n, 0.0);
     now[0] = std::round(nuclei);
-    const double start = now[0];
+    std::vector<double> expected = now;
 
     std::vector<Sample> samples;
     samples.reserve(times.size());
@@ -96,13 +109,20 @@ std::vector<Sample> simulate(const DecayChain& chain, double nuclei,
             }
 
             now = std::move(next);
+
+            // The exact averages follow from the same odds.
+            std::vector<double> average(n, 0.0);
+            for (std::size_t i = 0; i < n; i++) {
+                for (std::size_t j = i; j < n; j++) {
+                    average[j] += expected[i] * odds[i][j];
+                }
+            }
+            expected = std::move(average);
         }
 
         previous = time;
 
-        Sample sample{time, now, chain.transition(time)[0]};
-        for (double& value : sample.expected) value *= start;
-        samples.push_back(std::move(sample));
+        samples.push_back({time, now, expected});
     }
 
     return samples;

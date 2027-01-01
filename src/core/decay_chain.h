@@ -30,6 +30,9 @@ public:
     const std::vector<ChainMember>& members() const { return members_; }
     std::size_t size() const { return members_.size(); }
 
+    // The probability that a nucleus of the parent ever becomes each member.
+    std::vector<double> reachProbability() const;
+
     // Entry [i][j] is the probability that a nucleus which is member i now
     // will be member j after the given time. Valid for any length of time.
     Matrix transition(double seconds) const;

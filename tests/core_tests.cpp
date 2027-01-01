@@ -59,6 +59,7 @@ void testParsing(const NuclideTable& table) {
     check(table.parse("238U").name() == "U-238", "reads 238U");
     check(table.parse("258Md").name() == "Md-258", "reads 258Md");
     check(table.parse("Mo-99").name() == "Mo-99", "reads Mo-99");
+    check(table.parse("I-131").name() == "I-131", "reads I-131");
     check(table.parse("99Mo").name() == "Mo-99", "reads 99Mo");
     check(table.parse("Tc-99m").name() == "Tc-99m", "reads Tc-99m");
     check(table.parse("99mTc").name() == "Tc-99m", "reads 99mTc");
@@ -223,6 +224,9 @@ void testTransition(const NuclideTable& table) {
                    parentActivity, 1e-3,
                    std::string(name) + " reaches equilibrium with U-238");
     }
+
+    check(uranium.reachProbability()[indexOf(uranium, "Pb-206")] > 0.99,
+          "nearly all U-238 becomes Pb-206");
 
     double total = 0.0;
     for (double value : odds) total += value;

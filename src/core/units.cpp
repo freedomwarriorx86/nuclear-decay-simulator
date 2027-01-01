@@ -120,9 +120,24 @@ std::string formatTime(double seconds) {
     return shortNumber(seconds / unit.seconds) + " " + unit.name;
 }
 
+std::string describeHalfLife(const Nuclide* nuclide) {
+
+    if (nuclide == nullptr) return "products not tracked";
+    if (nuclide->stable) return "stable";
+    if (!nuclide->decaysMeasurably()) return "half-life not measured";
+
+    const std::string& limit = nuclide->limit;
+    std::string sign;
+    if (limit == "GT" || limit == "GE") sign = "> ";
+    if (limit == "LT" || limit == "LE") sign = "< ";
+    if (limit == "AP") sign = "~ ";
+    return sign + formatTime(nuclide->halfLife);
+}
+
 std::string formatActivity(double becquerel) {
     const std::vector<std::pair<double, std::string>> units = {
-        {1e12, "TBq"}, {1e9, "GBq"}, {1e6, "MBq"}, {1e3, "kBq"}};
+        {1e18, "EBq"}, {1e15, "PBq"}, {1e12, "TBq"}, {1e9, "GBq"},
+        {1e6, "MBq"}, {1e3, "kBq"}};
     for (const auto& [size, name] : units) {
         if (becquerel >= size) return shortNumber(becquerel / size) + " " + name;
     }

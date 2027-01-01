@@ -1,6 +1,5 @@
 #include "nuclide.h"
 
-#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <regex>
@@ -23,9 +22,11 @@ std::vector<std::string> split(const std::string& text, char separator) {
     }
 }
 
+// Not std::tolower: in a Turkish locale that does not turn I into i, which
+// would break iodine, indium and iridium.
 std::string lowerCase(std::string text) {
     for (char& c : text) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     }
     return text;
 }

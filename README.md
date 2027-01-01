@@ -3,13 +3,16 @@
 ![Status: in progress](https://img.shields.io/badge/status-in_progress-2ea44f)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)
 ![CMake 3.20+](https://img.shields.io/badge/CMake-3.20%2B-064F8C?logo=cmake&logoColor=white)
+![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?logo=qt&logoColor=white)
 ![Python 3](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
 ![Plots: Matplotlib](https://img.shields.io/badge/plots-Matplotlib-11557C)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A Monte Carlo simulation of radioactive decay in C++. Pick a real isotope and it simulates the whole decay chain, using measured half-lives and branching ratios, and checks the result against the exact equations.
 
-This is an early version and still being developed. The long-term goal is a realistic simulator with a graphical interface, in the spirit of [OpenRocket](https://openrocket.info).
+This is an early version and still being developed. The long-term goal is a realistic simulator that is easy to explore, in the spirit of [OpenRocket](https://openrocket.info).
+
+![The program window with the decay chain of radon-222 and a graph of the activities](window.png)
 
 ![Activities in the decay chain of radon-222 over five hours](radon.png)
 
@@ -21,7 +24,7 @@ This is an early version and still being developed. The long-term goal is a real
 
 ## Build
 
-You need a C++17 compiler and CMake 3.20 or newer.
+You need a C++17 compiler and CMake 3.20 or newer. The graphical program also needs the Qt 6 development files (`qt6-base-devel` on openSUSE, `qt6-qtbase-devel` on Fedora, `qt6-base-dev` on Ubuntu); without them only the command line programs are built.
 
 ```bash
 cmake -B build
@@ -29,7 +32,15 @@ cmake --build build
 ctest --test-dir build    # optional: run the tests
 ```
 
-## Use
+## Use the window
+
+```bash
+./build/decay-gui
+```
+
+Type a nuclide, choose an amount and a time, and press Simulate, or start from the **Examples** menu. Click a nuclide in the chain to follow it in the graphs, rest the mouse on it for details, and drag in a graph or press play to move through time. The bars in the chain compare the activities at that moment. **File > Export data** saves everything as CSV.
+
+## Use the command line
 
 ```bash
 ./build/decay C-14                                       # a million nuclei, five half-lives
@@ -57,7 +68,7 @@ python3 plot_decay.py
 - **Radiation.** ENDF/B also gives the average alpha, beta and gamma energy of each decay. Multiplied by the activity, that is the power the sample radiates: 567 watts for a kilogram of plutonium-238, the fuel of the Voyager probes.
 - **Chance.** The nuclei are then shared out at random with those probabilities, a whole population at a time, so a gram (about 10²¹ nuclei) is as quick as a thousand nuclei.
 
-The simulation is a library without any interface code (`src/core`). The command line program (`src/cli`) is a thin layer on top.
+The simulation is a library without any interface code (`src/core`). The window (`src/gui`) and the command line program (`src/cli`) are layers on top.
 
 ## Limitations
 
@@ -82,7 +93,7 @@ The project began with two smaller programs that use made-up isotopes. They are 
 
 - Mixtures of several isotopes
 - Radiation spectra, dose and shielding
-- A graphical interface
+- Downloads that run without building
 
 ## License
 

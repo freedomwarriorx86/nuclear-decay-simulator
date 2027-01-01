@@ -20,5 +20,8 @@ struct TimeUnit {
 TimeUnit suitableTimeUnit(double seconds);
 
 std::string formatTime(double seconds);         // "4.468 Gy"
+// "5.7 ky", "> 2 h", "stable"... nullptr stands for untracked products.
+std::string describeHalfLife(const Nuclide* nuclide);
+
 std::string formatActivity(double becquerel);   // "12.44 kBq"
 std::string formatPower(double watts);          // "567.6 mW"

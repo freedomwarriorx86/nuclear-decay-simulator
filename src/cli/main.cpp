@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <random>
@@ -13,6 +12,7 @@
 #include <vector>
 
 #include "decay_chain.h"
+#include "export.h"
 #include "nuclide.h"
 #include "radiation.h"
 #include "simulation.h"
@@ -113,38 +113,11 @@ Options parseOptions(int argc, char* argv[]) {
     return options;
 }
 
-std::vector<double> timeSteps(double duration, int steps, bool logarithmic) {
-
-    std::vector<double> times{0.0};
-    for (int i = 1; i <= steps; i++) {
-        const double part = static_cast<double>(i) / steps;
-        // The logarithmic scale covers nine powers of ten.
-        times.push_back(logarithmic
-                            ? duration * std::pow(10.0, 9.0 * (part - 1.0))
-                            : duration * part);
-    }
-    return times;
-}
-
-std::string halfLifeText(const ChainMember& member) {
-
-    if (member.nuclide == nullptr) return "products not tracked";
-    if (member.nuclide->stable) return "stable";
-    if (member.decayConstant == 0.0) return "half-life not measured";
-
-    const std::string& limit = member.nuclide->limit;
-    std::string sign;
-    if (limit == "GT" || limit == "GE") sign = "> ";
-    if (limit == "LT" || limit == "LE") sign = "< ";
-    if (limit == "AP") sign = "~ ";
-    return sign + formatTime(member.nuclide->halfLife);
-}
-
 void printChain(const DecayChain& chain) {
 
     for (const ChainMember& member : chain.members()) {
         std::cout << "  " << std::left << std::setw(10) << member.name
-                  << std::setw(24) << halfLifeText(member);
+                  << std::setw(24) << describeHalfLife(member.nuclide);
         for (std::size_t i = 0; i < member.links.size(); i++) {
             const ChainLink& link = member.links[i];
             std::cout << (i > 0 ? ", " : "") << link.mode << " to "
@@ -211,36 +184,6 @@ void printPower(const DecayChain& chain, const Sample& first,
     for (const std::string& note : notes) {
         std::cout << "  Too low: " << note << ".\n";
     }
-}
-
-void exportCSV(const std::string& path, const DecayChain& chain,
-               const std::vector<Sample>& samples) {
-
-    std::ofstream file(path);
-    file << std::setprecision(10) << "Time_s";
-    for (const ChainMember& member : chain.members()) {
-        file << ',' << member.name << ',' << member.name << "_expected,"
-             << member.name << "_Bq";
-    }
-    file << ",Alpha_W,Beta_W,Gamma_W,"
-            "Alpha_W_expected,Beta_W_expected,Gamma_W_expected\n";
-
-    for (const Sample& sample : samples) {
-        file << sample.time;
-        for (std::size_t i = 0; i < chain.size(); i++) {
-            file << ',' << sample.nuclei[i] << ',' << sample.expected[i] << ','
-                 << chain.members()[i].decayConstant * sample.nuclei[i];
-        }
-        for (const auto* nuclei : {&sample.nuclei, &sample.expected}) {
-            const RadiatedPower power = radiatedPower(chain, *nuclei);
-            file << ',' << power.alpha << ',' << power.beta << ','
-                 << power.gamma;
-        }
-        file << '\n';
-    }
-
-    file.close();
-    if (!file) throw std::runtime_error("could not write " + path);
 }
 
 void run(const Options& options) {
