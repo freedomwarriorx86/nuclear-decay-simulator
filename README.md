@@ -10,8 +10,6 @@
 
 A Monte Carlo simulation of radioactive decay in C++. Pick a real isotope and it simulates the whole decay chain, using measured half-lives and branching ratios, and checks the result against the exact equations.
 
-This is an early version and still being developed. The long-term goal is a realistic simulator that is easy to explore, in the spirit of [OpenRocket](https://openrocket.info).
-
 ![The program window with the decay chain of radon-222 and a graph of the activities](window.png)
 
 ![Activities in the decay chain of radon-222 over five hours](radon.png)
